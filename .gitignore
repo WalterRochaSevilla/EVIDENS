@@ -55,6 +55,7 @@ logs/
 # ── ARCHIVOS DE IA (opcionales, no sensibles) ─────────
 # Descomentá si no querés subir los archivos de config de IA
 # CLAUDE.md
-# gemini.md
+GEMINI.md
+gemini.md
 # .cursorrules
 # agents.md
