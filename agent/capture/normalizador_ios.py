@@ -1,76 +1,102 @@
-"""Normalización de comandos Cisco IOS (Redes I) y simulación de edición CLI (↑/↓/←/→ y ?)."""
+"""Normalización de comandos Cisco IOS (Redes I) sin regex complejos y editor CLI (↑/↓/←/→ y ?)."""
 
-import re
-
-_REGLAS_IOS: tuple[tuple[re.Pattern[str], str], ...] = (
+_REGLAS_PREFIJO_IOS: tuple[tuple[tuple[tuple[str, int], ...], bool, str], ...] = (
     # Básicos y seguridad
-    (re.compile(r"^en(?:a(?:b(?:le?)?)?)?$", re.I), "enable"),
-    (re.compile(r"^conf(?:ig(?:ure)?)?\s+t(?:erm(?:inal)?)?$", re.I), "configure terminal"),
-    (re.compile(r"^hos(?:t(?:name)?)?\s+(.+)$", re.I), r"hostname \1"),
-    (re.compile(r"^ban(?:n(?:er)?)?\s+m(?:o(?:td)?)?\s+(.+)$", re.I), r"banner motd \1"),
-    (re.compile(r"^en(?:a(?:ble)?)?\s+pass(?:w(?:ord)?)?\s+(.+)$", re.I), r"enable password \1"),
-    (re.compile(r"^en(?:a(?:ble)?)?\s+sec(?:r(?:et)?)?\s+(.+)$", re.I), r"enable secret \1"),
-    (re.compile(r"^line?\s+con(?:s(?:ole)?)?\s+(\d+)$", re.I), r"line console \1"),
-    (re.compile(r"^pass(?:w(?:ord)?)?\s+(.+)$", re.I), r"password \1"),
-    (re.compile(r"^serv(?:i(?:ce)?)?\s+pass(?:w(?:ord)?)?(?:-encrypt(?:ion)?)?$", re.I), "service password-encryption"),
-    (re.compile(r"^cop(?:y)?\s+r(?:u(?:n(?:ning-config)?)?)?\s+s(?:t(?:a(?:rt(?:up-config)?)?)?)?$", re.I), "copy running-config startup-config"),
-    (re.compile(r"^wr(?:i(?:te)?)?$", re.I), "write memory"),
-    (re.compile(r"^do\s+wr(?:i(?:te)?)?$", re.I), "do write memory"),
-    (re.compile(r"^ex(?:i(?:t)?)?$", re.I), "exit"),
+    ((("enable", 2), ("password", 4)), True, "enable password"),
+    ((("enable", 2), ("secret", 3)), True, "enable secret"),
+    ((("enable", 2),), False, "enable"),
+    ((("configure", 4), ("terminal", 1)), False, "configure terminal"),
+    ((("hostname", 3),), True, "hostname"),
+    ((("banner", 3), ("motd", 1)), True, "banner motd"),
+    ((("line", 3), ("console", 3)), True, "line console"),
+    ((("password", 4),), True, "password"),
+    ((("service", 4), ("password-encryption", 4)), False, "service password-encryption"),
+    ((("copy", 3), ("running-config", 1), ("startup-config", 1)), False, "copy running-config startup-config"),
+    ((("write", 2),), False, "write memory"),
+    ((("do", 2), ("write", 2)), False, "do write memory"),
+    ((("exit", 2),), False, "exit"),
     # Interfaces, subinterfaces, EtherChannel e IP
-    (re.compile(r"^int(?:er(?:face)?)?\s+ran(?:g(?:e)?)?\s+(.+)$", re.I), r"interface range \1"),
-    (re.compile(r"^int(?:er(?:face)?)?\s+po(?:rt(?:-channel)?)?\s+(\d+)$", re.I), r"interface port-channel \1"),
-    (re.compile(r"^int(?:er(?:face)?)?\s+(.+)$", re.I), r"interface \1"),
-    (re.compile(r"^ip\s+ad(?:d(?:r(?:ess)?)?)?\s+(.+)$", re.I), r"ip address \1"),
-    (re.compile(r"^sh(?:u(?:t(?:down)?)?)?$", re.I), "shutdown"),
+    ((("interface", 3), ("range", 1)), True, "interface range"),
+    ((("interface", 3), ("port-channel", 2)), True, "interface port-channel"),
+    ((("interface", 3),), True, "interface"),
+    ((("ip", 2), ("address", 2)), True, "ip address"),
+    ((("shutdown", 2),), False, "shutdown"),
     # DHCP
-    (re.compile(r"^ip\s+dhcp\s+exc(?:l(?:u(?:d(?:ed(?:-address)?)?)?)?)?\s+(.+)$", re.I), r"ip dhcp excluded-address \1"),
-    (re.compile(r"^def(?:a(?:u(?:lt(?:-router)?)?)?)?\s+(.+)$", re.I), r"default-router \1"),
-    (re.compile(r"^dns(?:-s(?:e(?:r(?:v(?:er)?)?)?)?)?\s+(.+)$", re.I), r"dns-server \1"),
+    ((("ip", 2), ("dhcp", 4), ("excluded-address", 3)), True, "ip dhcp excluded-address"),
+    ((("default-router", 3),), True, "default-router"),
+    ((("dns-server", 3),), True, "dns-server"),
     # Enrutamiento estático y dinámico (RIP v2)
-    (re.compile(r"^ip\s+ro(?:u(?:t(?:e)?)?)?\s+(.+)$", re.I), r"ip route \1"),
-    (re.compile(r"^rou(?:t(?:er)?)?\s+rip$", re.I), "router rip"),
-    (re.compile(r"^ver(?:s(?:i(?:o(?:n)?)?)?)?\s+(\d+)$", re.I), r"version \1"),
-    (re.compile(r"^au(?:t(?:o(?:-summary)?)?)?$", re.I), "auto-summary"),
-    (re.compile(r"^net(?:w(?:ork)?)?\s+(.+)$", re.I), r"network \1"),
+    ((("ip", 2), ("route", 2)), True, "ip route"),
+    ((("router", 3), ("rip", 3)), False, "router rip"),
+    ((("version", 3),), True, "version"),
+    ((("auto-summary", 2),), False, "auto-summary"),
+    ((("network", 3),), True, "network"),
     # VLANs, Switchport, VTP y EtherChannel
-    (re.compile(r"^enc(?:a(?:p(?:s(?:u(?:l(?:a(?:t(?:ion)?)?)?)?)?)?)?)?\s+dot1q\s+(.+)$", re.I), r"encapsulation dot1q \1"),
-    (re.compile(r"^sw(?:i(?:t(?:c(?:h(?:p(?:o(?:r(?:t)?)?)?)?)?)?)?)?\s+mo(?:d(?:e)?)?\s+tr(?:u(?:n(?:k)?)?)?$", re.I), "switchport mode trunk"),
-    (re.compile(r"^sw(?:i(?:t(?:c(?:h(?:p(?:o(?:r(?:t)?)?)?)?)?)?)?)?\s+mo(?:d(?:e)?)?\s+acc(?:e(?:s(?:s)?)?)?$", re.I), "switchport mode access"),
-    (re.compile(r"^sw(?:i(?:t(?:c(?:h(?:p(?:o(?:r(?:t)?)?)?)?)?)?)?)?\s+acc(?:e(?:s(?:s)?)?)?\s+vlan\s+(\d+)$", re.I), r"switchport access vlan \1"),
-    (re.compile(r"^vtp\s+mo(?:d(?:e)?)?\s+ser(?:v(?:e(?:r)?)?)?$", re.I), "vtp mode server"),
-    (re.compile(r"^vtp\s+mo(?:d(?:e)?)?\s+cli(?:e(?:n(?:t)?)?)?$", re.I), "vtp mode client"),
-    (re.compile(r"^vtp\s+mo(?:d(?:e)?)?\s+trans(?:p(?:a(?:r(?:e(?:n(?:t)?)?)?)?)?)?$", re.I), "vtp mode transparent"),
-    (re.compile(r"^vtp\s+dom(?:a(?:i(?:n)?)?)?\s+(.+)$", re.I), r"vtp domain \1"),
-    (re.compile(r"^vtp\s+pass(?:w(?:o(?:r(?:d)?)?)?)?\s+(.+)$", re.I), r"vtp password \1"),
-    (re.compile(r"^ch(?:a(?:n(?:n(?:e(?:l(?:-g(?:r(?:o(?:u(?:p)?)?)?)?)?)?)?)?)?)?\s+(\d+)\s+mo(?:d(?:e)?)?\s+(des(?:irable)?|act(?:ive)?|au(?:to)?|pas(?:sive)?|on)$", re.I), r"channel-group \1 mode \2"),
+    ((("encapsulation", 3), ("dot1q", 5)), True, "encapsulation dot1q"),
+    ((("switchport", 2), ("mode", 2), ("trunk", 2)), False, "switchport mode trunk"),
+    ((("switchport", 2), ("mode", 2), ("access", 3)), False, "switchport mode access"),
+    ((("switchport", 2), ("access", 3), ("vlan", 4)), True, "switchport access vlan"),
+    ((("vtp", 3), ("mode", 2), ("server", 3)), False, "vtp mode server"),
+    ((("vtp", 3), ("mode", 2), ("client", 3)), False, "vtp mode client"),
+    ((("vtp", 3), ("mode", 2), ("transparent", 5)), False, "vtp mode transparent"),
+    ((("vtp", 3), ("domain", 3)), True, "vtp domain"),
+    ((("vtp", 3), ("password", 4)), True, "vtp password"),
     # Consultas show
-    (re.compile(r"^sh(?:o(?:w)?)?\s+run(?:ning-config)?$", re.I), "show running-config"),
-    (re.compile(r"^sh(?:o(?:w)?)?\s+ip\s+int(?:erface)?\s+br(?:ief)?$", re.I), "show ip interface brief"),
-    (re.compile(r"^sh(?:o(?:w)?)?\s+vl(?:a(?:n)?)?(?:\s+br(?:ief)?)?$", re.I), "show vlan brief"),
+    ((("show", 2), ("running-config", 3)), False, "show running-config"),
+    ((("show", 2), ("ip", 2), ("interface", 3), ("brief", 2)), False, "show ip interface brief"),
+    ((("show", 2), ("vlan", 2), ("brief", 2)), False, "show vlan brief"),
+    ((("show", 2), ("vlan", 2)), False, "show vlan brief"),
 )
 
-_MODOS_ETHERCHANNEL = {"des": "desirable", "act": "active", "au": "auto", "pas": "passive"}
+_MODOS_ETHERCHANNEL: dict[str, str] = {
+    "des": "desirable", "desirable": "desirable",
+    "act": "active", "active": "active",
+    "au": "auto", "auto": "auto",
+    "pas": "passive", "passive": "passive",
+    "on": "on",
+}
+
+
+def _es_prefijo(token: str, palabra: str, min_len: int) -> bool:
+    t = token.lower()
+    return len(t) >= min_len and palabra.startswith(t)
+
+
+def _normalizar_channel_group(tokens: list[str]) -> str | None:
+    if len(tokens) != 4 or not _es_prefijo(tokens[0], "channel-group", 2):
+        return None
+    if not tokens[1].isdigit() or not _es_prefijo(tokens[2], "mode", 2):
+        return None
+    modo = _MODOS_ETHERCHANNEL.get(tokens[3].lower())
+    return f"channel-group {tokens[1]} mode {modo}" if modo else None
+
+
+def _coincide_regla(tokens: list[str], prefijos: tuple[tuple[str, int], ...], tiene_args: bool) -> bool:
+    n = len(prefijos)
+    if (tiene_args and len(tokens) <= n) or (not tiene_args and len(tokens) != n):
+        return False
+    return all(_es_prefijo(tokens[i], pal, min_l) for i, (pal, min_l) in enumerate(prefijos))
 
 
 def _normalizar_base(texto: str) -> str:
-    for patron, reemplazo in _REGLAS_IOS:
-        if patron.match(texto):
-            res = patron.sub(reemplazo, texto)
-            if res.startswith("channel-group "):
-                partes = res.split()
-                partes[-1] = _MODOS_ETHERCHANNEL.get(partes[-1].lower(), partes[-1].lower())
-                return " ".join(partes)
-            return res
-    return texto
+    tokens = texto.split()
+    if not tokens:
+        return ""
+    ch = _normalizar_channel_group(tokens)
+    if ch:
+        return ch
+    for prefijos, tiene_args, expansion in _REGLAS_PREFIJO_IOS:
+        if _coincide_regla(tokens, prefijos, tiene_args):
+            args = " ".join(tokens[len(prefijos):])
+            return f"{expansion} {args}".strip()
+    return " ".join(tokens)
 
 
 def normalizar_comando_ios(comando: str) -> str:
     """Expande abreviaturas Cisco IOS (incluyendo comandos negados con prefijo 'no ')."""
-    texto = re.sub(r"\s+", " ", (comando or "").strip())
+    texto = " ".join((comando or "").split())
     if texto.lower().startswith("no "):
-        interno = texto[3:].strip()
-        return f"no {_normalizar_base(interno)}"
+        return f"no {_normalizar_base(texto[3:].strip())}"
     return _normalizar_base(texto)
 
 
@@ -83,15 +109,69 @@ class EditorLineaCLI:
         self.historial: list[str] = []
         self.idx_hist: int | None = None
         self.desde_historial: bool = False
+        self._acciones = {
+            "[backspace]": self._borrar_anterior,
+            "[delete]": self._borrar_actual,
+            "[left]": self._mover_izquierda,
+            "[right]": self._mover_derecha,
+            "[home]": self._ir_inicio,
+            "[end]": self._ir_fin,
+            "[up]": self._subir_historial,
+            "[down]": self._bajar_historial,
+            "[space]": self._insertar_espacio,
+            "[tab]": self._insertar_tab,
+        }
 
     def _cargar_historial(self, indice: int) -> None:
         self.idx_hist = indice
         self.chars = list(self.historial[indice])
-        self.cursor = len(self.chars)
-        self.desde_historial = True
+        self.cursor, self.desde_historial = len(self.chars), True
 
     def _reiniciar_linea(self) -> None:
         self.chars, self.cursor, self.idx_hist, self.desde_historial = [], 0, None, False
+
+    def _borrar_anterior(self) -> None:
+        if self.cursor > 0:
+            self.chars.pop(self.cursor - 1)
+            self.cursor -= 1
+
+    def _borrar_actual(self) -> None:
+        if self.cursor < len(self.chars):
+            self.chars.pop(self.cursor)
+
+    def _mover_izquierda(self) -> None:
+        self.cursor = max(0, self.cursor - 1)
+
+    def _mover_derecha(self) -> None:
+        self.cursor = min(len(self.chars), self.cursor + 1)
+
+    def _ir_inicio(self) -> None:
+        self.cursor = 0
+
+    def _ir_fin(self) -> None:
+        self.cursor = len(self.chars)
+
+    def _subir_historial(self) -> None:
+        if not self.historial:
+            return
+        idx = len(self.historial) - 1 if self.idx_hist is None else max(0, self.idx_hist - 1)
+        self._cargar_historial(idx)
+
+    def _bajar_historial(self) -> None:
+        if self.idx_hist is None:
+            return
+        if self.idx_hist + 1 < len(self.historial):
+            self._cargar_historial(self.idx_hist + 1)
+        else:
+            self._reiniciar_linea()
+
+    def _insertar_espacio(self) -> None:
+        self.chars.insert(self.cursor, " ")
+        self.cursor += 1
+
+    def _insertar_tab(self) -> None:
+        if self.cursor > 0 and self.chars[self.cursor - 1] != " ":
+            self._insertar_espacio()
 
     def procesar_tecla(self, tecla: str) -> tuple[str, str] | None:
         if tecla == "[enter]":
@@ -102,33 +182,10 @@ class EditorLineaCLI:
             self._reiniciar_linea()
             return (origen, texto) if texto else None
         if tecla == "?":
-            previo = "".join(self.chars).strip()
-            return ("ayuda_ios", f"{previo} ?".strip())
-        if tecla == "[backspace]" and self.cursor > 0:
-            self.chars.pop(self.cursor - 1)
-            self.cursor -= 1
-        elif tecla == "[delete]" and self.cursor < len(self.chars):
-            self.chars.pop(self.cursor)
-        elif tecla == "[left]":
-            self.cursor = max(0, self.cursor - 1)
-        elif tecla == "[right]":
-            self.cursor = min(len(self.chars), self.cursor + 1)
-        elif tecla == "[home]":
-            self.cursor = 0
-        elif tecla == "[end]":
-            self.cursor = len(self.chars)
-        elif tecla == "[up]" and self.historial:
-            nuevo_idx = len(self.historial) - 1 if self.idx_hist is None else max(0, self.idx_hist - 1)
-            self._cargar_historial(nuevo_idx)
-        elif tecla == "[down]" and self.idx_hist is not None:
-            if self.idx_hist + 1 < len(self.historial):
-                self._cargar_historial(self.idx_hist + 1)
-            else:
-                self._reiniciar_linea()
-        elif tecla in ("[space]", "[tab]"):
-            if tecla == "[space]" or (self.cursor > 0 and self.chars[self.cursor - 1] != " "):
-                self.chars.insert(self.cursor, " ")
-                self.cursor += 1
+            return ("ayuda_ios", f"{''.join(self.chars).strip()} ?".strip())
+        accion = self._acciones.get(tecla)
+        if accion:
+            accion()
         elif tecla and not tecla.startswith("["):
             self.chars.insert(self.cursor, tecla)
             self.cursor += 1

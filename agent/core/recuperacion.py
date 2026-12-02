@@ -1,4 +1,4 @@
-"""Persistencia incremental, plantilla .pkt por estudiante, reportes .txt y empaquetado ZIP."""
+"""Persistencia incremental, firma directa del JSON/.pkt, reportes .txt y empaquetado ZIP."""
 
 import hashlib, json, re, shutil, time, urllib.request, zipfile
 from pathlib import Path
@@ -7,22 +7,20 @@ from typing import Any
 from capture.buffer_video import consolidar_video_resumen
 from capture.clasificador_cli import agrupar_evidencia_por_dispositivo
 from core.configuracion import (
-    DEFAULT_SERVER_URL,
-    obtener_archivo_sesion_activa,
-    obtener_directorio_base_evidencias,
-    obtener_ruta_plantilla_pkt,
+    DEFAULT_SERVER_URL, obtener_archivo_sesion_activa,
+    obtener_directorio_base_evidencias, obtener_ruta_plantilla_pkt,
 )
 from core.exportador_txt import exportar_reportes_txt
 
+_ARCHIVO_BITACORA = "bitacora_comandos.jsonl"
+
 
 def limpiar_nombre_carpeta(texto: str) -> str:
-    """Convierte el nombre del estudiante en un identificador de archivo/carpeta seguro."""
     limpio = re.sub(r"[^A-Za-z0-9_\- ]", "", (texto or "").strip())
     return re.sub(r"\s+", "_", limpio) or "Estudiante"
 
 
 def calcular_rutas_estudiante(nombre: str) -> tuple[Path, Path]:
-    """Calcula la carpeta del estudiante (sin exponer el token en el nombre) y trabajo/."""
     base = obtener_directorio_base_evidencias()
     carpeta = base / limpiar_nombre_carpeta(nombre)
     return carpeta, carpeta / "trabajo"
@@ -37,8 +35,8 @@ def preparar_carpetas_estudiante(nombre: str) -> tuple[Path, Path, Path | None]:
     ruta_pkt_asignado: Path | None = None
     plantilla = obtener_ruta_plantilla_pkt()
     if plantilla and plantilla.exists():
-        destino_pkt = carpeta_trabajo / f"{limpiar_nombre_carpeta(nombre)}.pkt"
-        if not destino_pkt.exists():
+        destino_pkt: Path | None = carpeta_trabajo / f"{limpiar_nombre_carpeta(nombre)}.pkt"
+        if destino_pkt is not None and not destino_pkt.exists():
             try:
                 shutil.copy2(plantilla, destino_pkt)
             except OSError:
@@ -50,7 +48,7 @@ def preparar_carpetas_estudiante(nombre: str) -> tuple[Path, Path, Path | None]:
 def anexar_eventos_jsonl(carpeta_estudiante: Path, nuevos_eventos: list[dict[str, Any]]) -> None:
     if not nuevos_eventos:
         return
-    ruta_jsonl = carpeta_estudiante / "bitacora_comandos.jsonl"
+    ruta_jsonl = carpeta_estudiante / _ARCHIVO_BITACORA
     try:
         carpeta_estudiante.mkdir(parents=True, exist_ok=True)
         with ruta_jsonl.open("a", encoding="utf-8") as archivo:
@@ -61,7 +59,7 @@ def anexar_eventos_jsonl(carpeta_estudiante: Path, nuevos_eventos: list[dict[str
 
 
 def cargar_eventos_jsonl(carpeta_estudiante: Path) -> list[dict[str, Any]]:
-    ruta_jsonl = carpeta_estudiante / "bitacora_comandos.jsonl"
+    ruta_jsonl = carpeta_estudiante / _ARCHIVO_BITACORA
     if not ruta_jsonl.exists():
         return []
     try:
@@ -105,15 +103,33 @@ def listar_archivos_pkt(carpeta_estudiante: Path) -> list[str]:
     return [str(p.relative_to(carpeta_estudiante)) for p in carpeta_estudiante.rglob("*.pkt") if p.is_file()]
 
 
+def _sha256_archivo(ruta: Path) -> str:
+    return hashlib.sha256(ruta.read_bytes()).hexdigest() if ruta.exists() and ruta.is_file() else ""
+
+
 def guardar_desarrollo_y_empaquetar_zip(carpeta_estudiante: Path, evidencia: dict[str, Any]) -> tuple[Path, str]:
-    """Escribe desarrollo_examen.json, los 2 reportes .txt, limpia el .jsonl y empaqueta .zip."""
+    """Firma el JSON/.pkt/.mp4 directamente en desarrollo_examen.json, exporta 2 TXT y crea el ZIP."""
     carpeta_estudiante.mkdir(parents=True, exist_ok=True)
+    pkts = list(carpeta_estudiante.rglob("*.pkt"))
+    hash_pkt = _sha256_archivo(pkts[0]) if pkts else ""
+    hash_video = _sha256_archivo(carpeta_estudiante / "resumen_incidentes.mp4")
+
+    # Firma SHA-256 canónica del contenido JSON antes de adjuntar el bloque integridad
+    canonico = json.dumps(evidencia, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    hash_json = hashlib.sha256(canonico).hexdigest()
+    evidencia["integridad"] = {
+        "algoritmo": "SHA-256",
+        "sha256_json": hash_json,
+        "sha256_pkt": hash_pkt,
+        "sha256_video": hash_video,
+    }
+
     (carpeta_estudiante / "desarrollo_examen.json").write_text(
         json.dumps(evidencia, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     exportar_reportes_txt(carpeta_estudiante, evidencia)
 
-    ruta_jsonl = carpeta_estudiante / "bitacora_comandos.jsonl"
+    ruta_jsonl = carpeta_estudiante / _ARCHIVO_BITACORA
     if ruta_jsonl.exists():
         try:
             ruta_jsonl.unlink()
@@ -122,20 +138,12 @@ def guardar_desarrollo_y_empaquetar_zip(carpeta_estudiante: Path, evidencia: dic
 
     nombre_zip = f"entrega_{carpeta_estudiante.name}.zip"
     ruta_zip = carpeta_estudiante / nombre_zip
-    archivos = [
-        p for p in carpeta_estudiante.rglob("*")
-        if p.is_file() and p.name != nombre_zip and not p.name.endswith(".sha256")
-    ]
+    archivos = [p for p in carpeta_estudiante.rglob("*") if p.is_file() and p.name != nombre_zip]
     with zipfile.ZipFile(ruta_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         for archivo in archivos:
             zf.write(archivo, arcname=archivo.relative_to(carpeta_estudiante))
 
-    sha256 = hashlib.sha256(ruta_zip.read_bytes()).hexdigest()
-    (carpeta_estudiante / "integridad.sha256").write_text(
-        f"{sha256}  {ruta_zip.name}\nGenerado: {time.strftime('%Y-%m-%d %H:%M:%S')}\n",
-        encoding="utf-8",
-    )
-    return ruta_zip, sha256
+    return ruta_zip, hash_json
 
 
 def consolidar_y_empaquetar_entrega(
@@ -150,29 +158,30 @@ def consolidar_y_empaquetar_entrega(
     cierres_forzados: list[str],
     archivos_pkt: list[str],
 ) -> str:
-    """Consolida eventos, genera JSON + 2 TXT + MP4 único, comprime el .zip y resume."""
+    """Consolida eventos en JSON compacto firmado (JSONB), exporta 2 TXT + MP4 y empaqueta ZIP."""
     eventos_totales = cargar_eventos_jsonl(carpeta_estudiante)
     evidencia = agrupar_evidencia_por_dispositivo(eventos_totales, alertas_ventana, historial_ventanas)
     video_resumen = consolidar_video_resumen(carpeta_estudiante, clips)
-    evidencia["video_consolidado"] = video_resumen
-    evidencia["clips_video"] = clips
+    if video_resumen:
+        evidencia["video"] = video_resumen
     evidencia["archivos_pkt"] = archivos_pkt
-    evidencia["incidentes_recuperacion"] = cierres_forzados
+    if cierres_forzados:
+        evidencia["recuperaciones"] = cierres_forzados
     evidencia["metadata"] = {
         "estudiante": nombre, "token": token, "station_mac": mac,
         "estado_sesion": motivo_cierre, "fecha_entrega": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    ruta_zip, sha256 = guardar_desarrollo_y_empaquetar_zip(carpeta_estudiante, evidencia)
+    ruta_zip, hash_json = guardar_desarrollo_y_empaquetar_zip(carpeta_estudiante, evidencia)
     total_cmds = sum(len(v) for v in evidencia["dispositivos"].values())
     linea_video = f"• Video consolidado: {video_resumen['archivo']} ({video_resumen['duracion_total_seg']} s)\n" if video_resumen else ""
     return (
-        f"Sesión concluida ({motivo_cierre}). Cortafuegos restaurado.\n\n"
+        f"Sesión concluida ({motivo_cierre}). Packet Tracer guardado y cerrado.\n\n"
         f"• Estudiante: {nombre}\n"
         f"• Dispositivos PT: {len(evidencia['dispositivos'])} | Comandos CLI: {total_cmds}\n"
         f"• Archivos .pkt: {len(archivos_pkt)} | Alertas: {len(alertas_ventana)} | Clips: {len(clips)}\n"
         f"{linea_video}"
-        f"• Reportes: desarrollo_examen.json, cronologia_completa.txt y comandos_por_dispositivo.txt\n"
-        f"• Paquete ZIP: {ruta_zip.name}\n• SHA-256: {sha256[:32]}..."
+        f"• Reportes: desarrollo_examen.json (firmado), cronologia_completa.txt, comandos_por_dispositivo.txt\n"
+        f"• Paquete ZIP: {ruta_zip.name}\n• SHA-256 JSON: {hash_json[:32]}..."
     )
 
 

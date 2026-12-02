@@ -1,4 +1,4 @@
-"""Clasificador CLI v2: cronología unificada (ventanas, alertas, CLI) y vista por dispositivo."""
+"""Clasificador CLI v2 compacto: cronología sin duplicados (ventanas, alertas, CLI) y dispositivos."""
 
 import re
 import time
@@ -7,14 +7,15 @@ from typing import Any
 from capture.normalizador_ios import EditorLineaCLI, normalizar_comando_ios
 from capture.recolector_teclado import es_origen_copia_permitido
 
+_CTRL_C = "[CTRL+C]"
+_CTRL_V = "[CTRL+V]"
+
 PATRON_VENTANA_DISPOSITIVO = re.compile(
     r"^\s*((?:Multilayer Switch|Router|Switch|Server|Laptop|PC)\s*\d*(?:\(\d+\))?)"
     r"(?:\s*-\s*.*)?$",
     re.IGNORECASE,
 )
-PATRON_COMANDO_HOSTNAME = re.compile(
-    r"^\s*hos(?:t(?:name)?)?\s+([A-Za-z0-9_\-\.]+)\s*$", re.IGNORECASE
-)
+PATRON_COMANDO_HOSTNAME = re.compile(r"^\s*hos(?:t(?:name)?)?\s+([\w.-]+)\s*$", re.IGNORECASE)
 _VENTANAS_DIALOGO_IGNORAR = (
     "save file", "open file", "guardar", "abrir", "print", "preferences", "options",
 )
@@ -54,33 +55,23 @@ def _procesar_portapapeles(
     origen = ev.get("origen_copia") or {}
     proc_origen = str(origen.get("proceso", ""))
 
-    if tecla == "[CTRL+V]" and texto_clip:
-        clasif = "REUTILIZACION_PERMITIDA" if es_origen_copia_permitido(proc_origen) else "ORIGEN_EXTERNO_SOSPECHOSO"
-    else:
-        clasif = "REUTILIZACION_PERMITIDA"
+    clasif = "REUTILIZACION_PERMITIDA"
+    if tecla == _CTRL_V and texto_clip and not es_origen_copia_permitido(proc_origen):
+        clasif = "ORIGEN_EXTERNO_SOSPECHOSO"
 
     portapapeles_log.append({
         "hora": time.strftime("%H:%M:%S", time.localtime(ts)) if ts else "",
-        "accion": tecla,
-        "ventana_destino": ventana,
-        "origen_proceso": proc_origen or "packettracer",
-        "origen_ventana": str(origen.get("ventana", "")),
-        "clasificacion": clasif,
-        "contenido": texto_clip[:300] if texto_clip else "[Objeto de topología en Packet Tracer]",
+        "accion": tecla, "destino": ventana, "origen": proc_origen or "packettracer",
+        "clasificacion": clasif, "contenido": texto_clip[:200] if texto_clip else "[Objeto de topología]",
     })
-    if tecla == "[CTRL+V]" and texto_clip:
+    if tecla == _CTRL_V and texto_clip:
         etiqueta = f"pegado_{proc_origen or 'local'}"
         for linea in texto_clip.splitlines():
             if linea.strip():
                 entradas.append({"ts": ts, "ventana": ventana, "es_pt": es_pt, "origen": etiqueta, "texto": linea.strip()})
 
 
-def agrupar_evidencia_por_dispositivo(
-    eventos: list[dict[str, Any]],
-    alertas_ventana: list[dict[str, Any]] | None = None,
-    historial_ventanas: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Construye cronología general completa (ventanas + alertas + CLI) y vista por dispositivo."""
+def _reconstruir_entradas_cli(eventos: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     editores: dict[str, tuple[bool, EditorLineaCLI]] = {}
     entradas: list[dict[str, Any]] = []
     portapapeles_log: list[dict[str, Any]] = []
@@ -91,7 +82,7 @@ def agrupar_evidencia_por_dispositivo(
         tecla = str(ev.get("tecla", ""))
         ts = float(ev.get("timestamp", 0.0))
 
-        if tecla in ("[CTRL+C]", "[CTRL+V]"):
+        if tecla in (_CTRL_C, _CTRL_V):
             _procesar_portapapeles(ev, entradas, portapapeles_log)
             continue
 
@@ -104,10 +95,15 @@ def agrupar_evidencia_por_dispositivo(
         resto = "".join(editor.chars).strip()
         if resto:
             entradas.append({"ts": time.time(), "ventana": ventana, "es_pt": es_pt, "origen": "teclado", "texto": resto})
+    return entradas, portapapeles_log
 
+
+def _procesar_nodos_y_cli(
+    entradas: list[dict[str, Any]],
+) -> tuple[dict[str, str], dict[str, list[str]], list[tuple[float, dict[str, Any]]]]:
     alias_hostname: dict[str, str] = {}
     comandos_por_nodo: dict[str, list[str]] = {}
-    eventos_crono: list[tuple[float, dict[str, Any]]] = []
+    eventos_cli: list[tuple[float, dict[str, Any]]] = []
 
     for item in entradas:
         nodo = identificar_nodo_pt(item["ventana"], item["es_pt"])
@@ -119,50 +115,71 @@ def agrupar_evidencia_por_dispositivo(
         if nuevo_alias:
             alias_hostname[nodo] = nuevo_alias
         comandos_por_nodo.setdefault(nodo, []).append(cmd_norm)
-        eventos_crono.append((item["ts"], {
-            "tipo": "comando_cli",
+        reg: dict[str, Any] = {
+            "tipo": "cli", "nodo_base": nodo, "cmd": cmd_norm,
             "hora": time.strftime("%H:%M:%S", time.localtime(item["ts"])) if item["ts"] else "",
-            "nodo_base": nodo,
-            "comando": cmd_raw,
-            "normalizado": cmd_norm,
-            "origen": item["origen"],
-        }))
+        }
+        if cmd_raw != cmd_norm:
+            reg["raw"] = cmd_raw
+        if item["origen"] != "teclado":
+            reg["origen"] = item["origen"]
+        eventos_cli.append((item["ts"], reg))
+    return alias_hostname, comandos_por_nodo, eventos_cli
 
-    for v in (historial_ventanas or []):
-        eventos_crono.append((float(v.get("timestamp", 0.0)), {
-            "tipo": "ventana",
-            "hora": v.get("hora", ""),
-            "ventana": v.get("ventana", ""),
-            "proceso": v.get("proceso", ""),
-            "duracion_seg": int(v.get("duracion_seg", 1)),
-        }))
 
-    for al in (alertas_ventana or []):
-        eventos_crono.append((float(al.get("timestamp", 0.0)), {
-            "tipo": "alerta",
-            "hora": al.get("hora", ""),
-            "motivo": al.get("termino_detectado", ""),
-            "ventana": al.get("ventana", ""),
-            "proceso": al.get("proceso", ""),
-            "clip_evidencia": al.get("clip_evidencia", "sin_clip"),
+def _eventos_entorno_cronologia(
+    historial_ventanas: list[dict[str, Any]], alertas_ventana: list[dict[str, Any]]
+) -> list[tuple[float, dict[str, Any]]]:
+    salida: list[tuple[float, dict[str, Any]]] = []
+    for v in historial_ventanas:
+        if v.get("ventana") == "Packet Tracer (Topología)" and int(v.get("duracion_seg", 0)) <= 1:
+            continue
+        salida.append((float(v.get("timestamp", 0.0)), {
+            "tipo": "ventana", "hora": v.get("hora", ""), "ventana": v.get("ventana", ""),
+            "proceso": v.get("proceso", ""), "seg": int(v.get("duracion_seg", 1)),
         }))
+    for al in alertas_ventana:
+        salida.append((float(al.get("timestamp", 0.0)), {
+            "tipo": "alerta", "hora": al.get("hora", ""), "motivo": al.get("termino_detectado", ""),
+            "ventana": al.get("ventana", ""), "proceso": al.get("proceso", ""), "clip": al.get("clip_evidencia", "sin_clip"),
+        }))
+    return salida
 
-    cronologia_general: list[dict[str, Any]] = []
+
+def agrupar_evidencia_por_dispositivo(
+    eventos: list[dict[str, Any]],
+    alertas_ventana: list[dict[str, Any]] | None = None,
+    historial_ventanas: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Construye un JSON compacto para JSONB sin duplicar actividad_ventanas ni clips."""
+    alertas = alertas_ventana or []
+    ventanas = historial_ventanas or []
+    entradas, portapapeles_log = _reconstruir_entradas_cli(eventos)
+    alias_hostname, comandos_por_nodo, eventos_cli = _procesar_nodos_y_cli(entradas)
+    eventos_crono = eventos_cli + _eventos_entorno_cronologia(ventanas, alertas)
+
+    cronologia: list[dict[str, Any]] = []
     for _, ev_c in sorted(eventos_crono, key=lambda x: x[0]):
-        if ev_c["tipo"] == "comando_cli":
+        if ev_c["tipo"] == "cli":
             nb = ev_c.pop("nodo_base")
-            ev_c["dispositivo"] = f"{nb} ({alias_hostname[nb]})" if nb in alias_hostname else nb
-        cronologia_general.append(ev_c)
+            ev_c["equipo"] = f"{nb} ({alias_hostname[nb]})" if nb in alias_hostname else nb
+        cronologia.append(ev_c)
 
     dispositivos = {
-        f"{nodo} ({alias_hostname[nodo]})" if nodo in alias_hostname else nodo: cmds
-        for nodo, cmds in comandos_por_nodo.items()
+        f"{n} ({alias_hostname[n]})" if n in alias_hostname else n: cmds
+        for n, cmds in comandos_por_nodo.items()
     }
-    return {
-        "alias_detectados": alias_hostname,
-        "cronologia_general": cronologia_general,
+    res: dict[str, Any] = {
         "dispositivos": dispositivos,
-        "actividad_ventanas": historial_ventanas or [],
-        "eventos_portapapeles": portapapeles_log,
-        "alertas_intencion_ventana": alertas_ventana or [],
+        "cronologia": cronologia,
+        "alertas": [
+            {"hora": a.get("hora", ""), "motivo": a.get("termino_detectado", ""), "proceso": a.get("proceso", ""),
+             "ventana": a.get("ventana", ""), "clip": a.get("clip_evidencia", "sin_clip")}
+            for a in alertas
+        ],
     }
+    if alias_hostname:
+        res["alias"] = alias_hostname
+    if portapapeles_log:
+        res["portapapeles"] = portapapeles_log
+    return res

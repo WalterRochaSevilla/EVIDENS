@@ -58,7 +58,8 @@ def _codificar_mp4_h264(ruta_salida: Path, cuadros_rgb: list[bytes]) -> bool:
     ]
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
-        assert proc.stdin is not None
+        if proc.stdin is None:
+            return False
         for cuadro in cuadros_rgb:
             proc.stdin.write(cuadro)
         proc.stdin.close()
@@ -157,7 +158,7 @@ class BufferCircularVideo:
             return None
 
         hora_txt, sello = time.strftime("%H:%M:%S"), time.strftime("%H%M%S")
-        motivo_limpio = re.sub(r"[^A-Za-z0-9_]", "_", motivo).strip("_") or "ALERTA"
+        motivo_limpio = re.sub(r"\W", "_", motivo, flags=re.ASCII).strip("_") or "ALERTA"
         instantanea = list(self._buffer_ram)
 
         try:
