@@ -2,6 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ExamSessionService } from '../../core/services/exam-session.service';
+import { formatDuration } from '../../core/services/vlsm-parser';
 import { CreateSessionFormComponent } from './create-session-form.component';
 
 @Component({
@@ -13,7 +14,7 @@ import { CreateSessionFormComponent } from './create-session-form.component';
         <div>
           <span class="ev-badge ev-badge-ok">● Sesión activa</span>
           <h1>{{ session.name }}</h1>
-          <p class="subtitle">Duración: {{ session.duration_minutes }} min · Estaciones conectadas: {{ sessionService.stations().length }}</p>
+          <p class="subtitle">Duración: {{ formatDuration(session.duration_minutes) }} · Estaciones conectadas: {{ sessionService.stations().length }}</p>
         </div>
         <div class="actions">
           <a routerLink="/monitor" class="ev-btn ev-btn-primary">Abrir Monitor en Vivo</a>
@@ -104,6 +105,7 @@ import { CreateSessionFormComponent } from './create-session-form.component';
 })
 export class ExamDashboardComponent implements OnInit {
   protected readonly sessionService = inject(ExamSessionService);
+  protected readonly formatDuration = formatDuration;
 
   ngOnInit(): void {
     this.sessionService.loadActiveSession();

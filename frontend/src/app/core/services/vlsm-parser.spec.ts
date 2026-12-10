@@ -7,6 +7,7 @@ import { ExamSessionService } from './exam-session.service';
 import {
   assignStudentsRandomly,
   buildSessionName,
+  formatDuration,
   generateGeneralToken,
   parseStudentsList,
   parseVlsmTxt,
@@ -48,14 +49,23 @@ describe('vlsm-parser and ExamSessionService', () => {
     expect(fromJson).toEqual(['VARGAS', 'LOZADA']);
   });
 
-  it('distributes students evenly and builds secure R1-XXXXXX token and session name', () => {
+  it('builds dynamic exam instance names, formats hours/minutes, and generates R1-XXXXXX tokens', () => {
     const groups = parseVlsmTxt(SAMPLE_VLSM_TXT);
     const assigned = assignStudentsRandomly(groups, 'VILLAZON, ZUBIETA; GARRON. CASTILLO\nCAMACHO\nVARGAS');
     expect(assigned.map((g) => g.students.length)).toEqual([2, 2, 2]);
     expect(generateGeneralToken()).toMatch(/^R1-[A-Z2-9]{6}$/);
-    expect(buildSessionName('parcial_1', 'Semestre I-2027', 'Par 1')).toBe(
-      '1er Parcial - Semestre I-2027 (Par 1)'
+
+    expect(buildSessionName('parcial', 3, 'Semestre I-2027', 'Par 1')).toBe(
+      '3er Parcial - Semestre I-2027 (Par 1)'
     );
+    expect(buildSessionName('recuperatorio', 2, 'Semestre I-2027', '')).toBe(
+      '2do Recuperatorio - Semestre I-2027'
+    );
+    expect(buildSessionName('final', 2, 'Semestre I-2027', '')).toBe(
+      'Examen Final (2da Instancia) - Semestre I-2027'
+    );
+    expect(formatDuration(90)).toBe('1 h 30 min');
+    expect(formatDuration(120)).toBe('2 horas');
   });
 
   it('creates an active session via backend API cleanly', () => {
@@ -65,7 +75,7 @@ describe('vlsm-parser and ExamSessionService', () => {
 
     service.createSession({
       name: '1er Parcial - Semestre I-2027 (Par 1)',
-      type: 'parcial_1',
+      type: 'parcial',
       general_token: 'R1-7K4M9P',
       duration_minutes: 90,
       vlsm_groups: groups,
@@ -78,7 +88,7 @@ describe('vlsm-parser and ExamSessionService', () => {
     req.flush({
       id: 1,
       name: '1er Parcial - Semestre I-2027 (Par 1)',
-      type: 'parcial_1',
+      type: 'parcial',
       general_token: 'R1-7K4M9P',
       duration_minutes: 90,
       started_at: '2026-12-09T20:00:00Z',

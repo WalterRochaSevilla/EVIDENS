@@ -14,24 +14,57 @@ const CSV_IGNORED_HEADERS = new Set([
   'student',
 ]);
 
-const EXAM_TYPE_LABELS: Record<ExamType, string> = {
-  parcial_1: '1er Parcial',
-  parcial_2: '2do Parcial',
-  recuperatorio: 'Recuperatorio',
-  final: 'Examen Final',
-};
+function ordinalMasculino(num: number): string {
+  const n = Math.max(1, Math.floor(num));
+  if (n === 1) return '1er';
+  if (n === 2) return '2do';
+  if (n === 3) return '3er';
+  return `${n}.º`;
+}
+
+function ordinalFemenino(num: number): string {
+  const n = Math.max(1, Math.floor(num));
+  if (n === 1) return '1ra';
+  if (n === 2) return '2da';
+  if (n === 3) return '3ra';
+  return `${n}.ª`;
+}
 
 /**
- * Construye automáticamente el nombre de sesión/carpeta sin duplicar el tipo de evaluación.
+ * Construye automáticamente el nombre de sesión/carpeta según tipo, número/instancia y gestión.
  */
-export function buildSessionName(type: ExamType, period: string, parallel: string): string {
-  const base = EXAM_TYPE_LABELS[type];
+export function buildSessionName(
+  type: ExamType,
+  instanceNumber: number,
+  period: string,
+  parallel: string
+): string {
+  const num = Math.max(1, Math.floor(instanceNumber || 1));
+  let base: string;
+  if (type === 'parcial') {
+    base = `${ordinalMasculino(num)} Parcial`;
+  } else if (type === 'recuperatorio') {
+    base = `${ordinalMasculino(num)} Recuperatorio`;
+  } else {
+    base = `Examen Final (${ordinalFemenino(num)} Instancia)`;
+  }
+
   const cleanPeriod = period.trim();
   const cleanParallel = parallel.trim();
-  const parts = [base];
-  if (cleanPeriod) parts.push(cleanPeriod);
-  const main = parts.join(' - ');
+  const main = cleanPeriod ? `${base} - ${cleanPeriod}` : base;
   return cleanParallel ? `${main} (${cleanParallel})` : main;
+}
+
+/**
+ * Formatea una duración en minutos al formato legible "X h Y min".
+ */
+export function formatDuration(totalMinutes: number): string {
+  const safe = Math.max(0, Math.floor(totalMinutes));
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  if (hours === 0) return `${mins} min`;
+  if (mins === 0) return hours === 1 ? '1 hora' : `${hours} horas`;
+  return `${hours} h ${mins} min`;
 }
 
 /**

@@ -1,48 +1,50 @@
 :root {
-  --ev-accent: #0f766e;
-  --ev-accent-hover: #115e59;
-  --ev-accent-soft: #f0fdfa;
-  --ev-accent-border: #99f6e4;
-  --ev-bg: #f6f7f9;
+  --ev-accent: #1d4ed8;
+  --ev-accent-hover: #1e40af;
+  --ev-accent-soft: #eff6ff;
+  --ev-accent-border: #bfdbfe;
+  --ev-bg: #f4f6f9;
   --ev-surface: #ffffff;
-  --ev-surface-alt: #f9fafb;
-  --ev-hover: #f3f4f6;
-  --ev-border: #e5e7eb;
-  --ev-border-strong: #d1d5db;
-  --ev-text: #1f2937;
-  --ev-muted: #6b7280;
-  --ev-success: #15803d;
-  --ev-success-bg: #ecfdf5;
-  --ev-warn: #a16207;
-  --ev-warn-bg: #fefce8;
+  --ev-surface-alt: #f8fafc;
+  --ev-hover: #edf2f7;
+  --ev-border: #dce2ec;
+  --ev-border-strong: #c3cddb;
+  --ev-text: #111827;
+  --ev-muted: #526075;
+  --ev-success: #166534;
+  --ev-success-bg: #eefaf2;
+  --ev-warn: #92400e;
+  --ev-warn-bg: #fef7e6;
   --ev-danger: #b91c1c;
   --ev-danger-bg: #fef2f2;
   --ev-danger-border: #fecaca;
-  --ev-shadow: 0 1px 3px rgba(17, 24, 39, 0.05);
-  --ev-radius: 10px;
+  --ev-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --ev-radius: 8px;
+  --ev-font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --ev-font-mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
 }
 
 [data-theme='dark'] {
-  --ev-accent: #14b8a6;
-  --ev-accent-hover: #0d9488;
-  --ev-accent-soft: rgba(20, 184, 166, 0.14);
-  --ev-accent-border: rgba(20, 184, 166, 0.38);
-  --ev-bg: #0f172a;
-  --ev-surface: #1e293b;
-  --ev-surface-alt: #162032;
-  --ev-hover: #283548;
-  --ev-border: #334155;
-  --ev-border-strong: #475569;
-  --ev-text: #f1f5f9;
-  --ev-muted: #94a3b8;
-  --ev-success: #4ade80;
-  --ev-success-bg: rgba(34, 197, 94, 0.15);
-  --ev-warn: #facc15;
-  --ev-warn-bg: rgba(234, 179, 8, 0.15);
+  --ev-accent: #3b82f6;
+  --ev-accent-hover: #2563eb;
+  --ev-accent-soft: rgba(59, 130, 246, 0.14);
+  --ev-accent-border: rgba(59, 130, 246, 0.36);
+  --ev-bg: #111318;
+  --ev-surface: #181c23;
+  --ev-surface-alt: #1f242e;
+  --ev-hover: #262d3a;
+  --ev-border: #2c3340;
+  --ev-border-strong: #3e4758;
+  --ev-text: #edf1f7;
+  --ev-muted: #98a3b5;
+  --ev-success: #60a5fa;
+  --ev-success-bg: rgba(59, 130, 246, 0.16);
+  --ev-warn: #fbbf24;
+  --ev-warn-bg: rgba(245, 158, 11, 0.14);
   --ev-danger: #f87171;
-  --ev-danger-bg: rgba(239, 68, 68, 0.15);
-  --ev-danger-border: rgba(248, 113, 113, 0.35);
-  --ev-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --ev-danger-bg: rgba(239, 68, 68, 0.14);
+  --ev-danger-border: rgba(248, 113, 113, 0.32);
+  --ev-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
 }
 
 *,
@@ -56,19 +58,26 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--ev-font-sans);
+  font-size: 15px;
+  line-height: 1.45;
   background-color: var(--ev-bg);
   color: var(--ev-text);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.02em;
+  color: var(--ev-text);
 }
 
 .ev-card {
   background: var(--ev-surface);
   border: 1px solid var(--ev-border);
   border-radius: var(--ev-radius);
-  padding: 1.35rem;
+  padding: 1.25rem;
   box-shadow: var(--ev-shadow);
 }
 
@@ -77,11 +86,11 @@ body {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  padding: 0.55rem 1rem;
-  border-radius: 8px;
+  padding: 0.54rem 1rem;
+  border-radius: 7px;
   border: 1px solid transparent;
   font-family: inherit;
-  font-size: 0.875rem;
+  font-size: 0.86rem;
   font-weight: 600;
   line-height: 1.2;
   text-decoration: none;
@@ -91,13 +100,13 @@ body {
 }
 
 .ev-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
 .ev-btn-sm {
-  padding: 0.38rem 0.75rem;
-  font-size: 0.8rem;
+  padding: 0.38rem 0.72rem;
+  font-size: 0.79rem;
 }
 
 .ev-btn-icon {
@@ -140,15 +149,16 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.25rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.74rem;
   font-weight: 600;
 }
 
 .ev-badge-ok {
-  background: var(--ev-success-bg);
-  color: var(--ev-success);
+  background: var(--ev-accent-soft);
+  color: var(--ev-accent);
+  border: 1px solid var(--ev-accent-border);
 }
 
 .ev-badge-warn {
@@ -165,11 +175,11 @@ body {
 .ev-select,
 .ev-textarea {
   width: 100%;
-  padding: 0.58rem 0.75rem;
+  padding: 0.55rem 0.75rem;
   border: 1px solid var(--ev-border);
-  border-radius: 8px;
+  border-radius: 7px;
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.89rem;
   color: var(--ev-text);
   background: var(--ev-surface);
 }
@@ -179,5 +189,5 @@ body {
 .ev-textarea:focus {
   outline: none;
   border-color: var(--ev-accent);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.16);
 }

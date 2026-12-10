@@ -1,4 +1,4 @@
-export type ExamType = 'parcial_1' | 'parcial_2' | 'recuperatorio' | 'final';
+export type ExamType = 'parcial' | 'recuperatorio' | 'final';
 
 export interface HealthResponse {
   status: string;

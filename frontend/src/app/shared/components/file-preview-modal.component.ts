@@ -5,8 +5,19 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
   selector: 'app-file-preview-modal',
   template: `
     @if (file(); as current) {
-      <div class="modal-backdrop" (click)="closed.emit()" role="dialog" aria-modal="true">
-        <section class="ev-card modal-box" (click)="$event.stopPropagation()">
+      <div
+        class="modal-backdrop"
+        (click)="closed.emit()"
+        (keydown.escape)="closed.emit()"
+        tabindex="-1"
+        role="dialog"
+        aria-modal="true"
+      >
+        <section
+          class="ev-card modal-box"
+          (click)="$event.stopPropagation()"
+          (keydown)="$event.stopPropagation()"
+        >
           <header class="modal-head">
             <div class="head-meta">
               <h3>{{ current.name }}</h3>

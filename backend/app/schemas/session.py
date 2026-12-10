@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ExamTypeLiteral = Literal["parcial_1", "parcial_2", "recuperatorio", "final"]
+ExamTypeLiteral = Literal["parcial", "parcial_1", "parcial_2", "recuperatorio", "final"]
 
 
 class VlsmGroupSchema(BaseModel):

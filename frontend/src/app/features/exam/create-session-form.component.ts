@@ -6,6 +6,7 @@ import { ExamSessionService } from '../../core/services/exam-session.service';
 import {
   assignStudentsRandomly,
   buildSessionName,
+  formatDuration,
   generateGeneralToken,
   parseStudentsList,
   parseVlsmTxt,
@@ -22,10 +23,15 @@ import { FilePreviewModalComponent } from '../../shared/components/file-preview-
 export class CreateSessionFormComponent {
   private readonly sessionService = inject(ExamSessionService);
 
-  protected readonly type = signal<ExamType>('parcial_1');
+  protected readonly hourOptions: readonly number[] = [0, 1, 2, 3, 4];
+  protected readonly minuteOptions: readonly number[] = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+
+  protected readonly type = signal<ExamType>('parcial');
+  protected readonly instanceNumber = signal<number>(1);
   protected readonly period = signal<string>(this.suggestAcademicPeriod());
   protected readonly parallel = signal<string>('');
-  protected readonly durationMinutes = signal<number>(90);
+  protected readonly durationHours = signal<number>(1);
+  protected readonly durationMinutes = signal<number>(30);
   protected readonly generalToken = signal<string>(generateGeneralToken());
 
   protected readonly vlsmFile = signal<File | null>(null);
@@ -41,10 +47,26 @@ export class CreateSessionFormComponent {
   protected readonly previewFile = signal<File | null>(null);
   protected readonly errorMsg = signal<string | null>(null);
 
+  protected readonly totalDurationMinutes = computed(
+    () => this.durationHours() * 60 + this.durationMinutes()
+  );
+  protected readonly formattedDuration = computed(() =>
+    formatDuration(this.totalDurationMinutes())
+  );
+  protected readonly instanceLabel = computed(() => {
+    if (this.type() === 'parcial') return 'Número de parcial';
+    if (this.type() === 'recuperatorio') return 'Número de recuperatorio';
+    return 'Instancia';
+  });
   protected readonly computedSessionName = computed(() =>
-    buildSessionName(this.type(), this.period(), this.parallel())
+    buildSessionName(this.type(), this.instanceNumber(), this.period(), this.parallel())
   );
   protected readonly detectedStudents = computed(() => parseStudentsList(this.rawStudents()));
+
+  protected setPresetDuration(hours: number, minutes: number): void {
+    this.durationHours.set(hours);
+    this.durationMinutes.set(minutes);
+  }
 
   protected regenerateToken(): void {
     this.generalToken.set(generateGeneralToken());
@@ -107,6 +129,10 @@ export class CreateSessionFormComponent {
       this.errorMsg.set('Indique la gestión académica (ej. Semestre I-2027).');
       return;
     }
+    if (this.totalDurationMinutes() < 15 || this.totalDurationMinutes() > 240) {
+      this.errorMsg.set('La duración debe estar entre 15 minutos y 4 horas.');
+      return;
+    }
     if (this.vlsmGroups().length === 0) {
       this.errorMsg.set('Cargue el archivo .txt con los grupos de direccionamiento VLSM.');
       return;
@@ -116,7 +142,7 @@ export class CreateSessionFormComponent {
       name: this.computedSessionName(),
       type: this.type(),
       general_token: this.generalToken(),
-      duration_minutes: this.durationMinutes(),
+      duration_minutes: this.totalDurationMinutes(),
       vlsm_groups: this.vlsmGroups(),
       instructions_file_name: this.instructionsFile()?.name ?? null,
       topology_file_name: this.topologyFile()?.name ?? null,

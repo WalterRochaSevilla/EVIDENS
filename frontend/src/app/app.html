@@ -55,7 +55,12 @@
 
     <div class="workspace" [class.sidebar-collapsed]="!menuOpen()">
       @if (menuOpen()) {
-        <div class="backdrop" (click)="toggleMenu()" aria-hidden="true"></div>
+        <button
+          type="button"
+          class="backdrop"
+          (click)="toggleMenu()"
+          aria-label="Cerrar menú lateral"
+        ></button>
       }
 
       <aside class="sidebar" [class.open]="menuOpen()" aria-label="Menú principal">

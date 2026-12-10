@@ -138,12 +138,12 @@ import { Component, ElementRef, input, output, signal, viewChild } from '@angula
       place-items: center;
       flex-shrink: 0;
     }
-    .ext-badge[data-ext='PDF'] { background: #dc2626; }
+    .ext-badge[data-ext='PDF'] { background: #b91c1c; }
     .ext-badge[data-ext='DOCX'],
-    .ext-badge[data-ext='DOC'] { background: #2563eb; }
-    .ext-badge[data-ext='PKT'] { background: #7c3aed; }
+    .ext-badge[data-ext='DOC'] { background: #1d4ed8; }
+    .ext-badge[data-ext='PKT'] { background: #0369a1; }
     .ext-badge[data-ext='CSV'],
-    .ext-badge[data-ext='JSON'] { background: #0d9488; }
+    .ext-badge[data-ext='JSON'] { background: #334155; }
     .file-meta { display: flex; flex-direction: column; min-width: 0; }
     .file-name {
       font-size: 0.88rem;

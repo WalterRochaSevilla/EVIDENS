@@ -14,7 +14,7 @@ import { ThemeService } from '../../core/services/theme.service';
           <img src="evidens-logo.png" alt="Logo EVIDENS" class="brand-logo" />
           <div>
             <strong>EVIDENS</strong>
-            <span>Redes de Computadoras I · UCB</span>
+            <span>Universidad Católica Boliviana · Regional Cochabamba</span>
           </div>
         </div>
 
@@ -28,22 +28,22 @@ import { ThemeService } from '../../core/services/theme.service';
             {{ theme.isDark() ? '☀ Modo claro' : '☾ Modo oscuro' }}
           </button>
 
-          @if (auth.isAuthenticated()) {
-            <a routerLink="/sesiones" class="ev-btn ev-btn-primary ev-btn-sm">Ir al Panel</a>
-          } @else {
-            <a routerLink="/login" class="ev-btn ev-btn-primary ev-btn-sm">Acceso Docente</a>
-          }
+          <a
+            [routerLink]="auth.isAuthenticated() ? '/sesiones' : '/login'"
+            class="ev-btn ev-btn-primary ev-btn-sm"
+          >
+            {{ auth.isAuthenticated() ? 'Ir al Panel' : 'Acceso Docente' }}
+          </a>
         </div>
       </header>
 
-      <main class="hero-wrap">
-        <section class="hero">
-          <span class="ev-badge ev-badge-ok">Universidad Católica Boliviana · Regional Cochabamba</span>
-          <h1>Gestión y Recopilación de Evidencias para Exámenes Prácticos</h1>
+      <main class="main-wrap">
+        <section class="intro">
+          <p class="kicker">Ingeniería de Sistemas · Redes de Computadoras I</p>
+          <h1>Sistema de Evidencias para Exámenes Prácticos de Laboratorio</h1>
           <p class="lead">
-            Plataforma dedicada a las evaluaciones prácticas de laboratorio en
-            <strong>Redes de Computadoras I</strong>. Organiza sesiones, valida asignaciones VLSM y
-            centraliza las entregas con integridad verificable.
+            Administra sesiones de evaluación en Cisco Packet Tracer, distribuye esquemas VLSM
+            por grupos y consolida la evidencia técnica de cada estación con integridad verificable.
           </p>
           <div class="cta-row">
             <a
@@ -55,27 +55,27 @@ import { ThemeService } from '../../core/services/theme.service';
           </div>
         </section>
 
-        <section class="pillars" aria-label="Flujo de evaluación">
-          <article class="ev-card pillar">
-            <span class="step-num">01</span>
-            <h2>Configuración de Sesión</h2>
-            <p>Defina la evaluación, cargue los grupos VLSM, sortee estudiantes y genere el código de aula.</p>
-          </article>
-          <article class="ev-card pillar">
-            <span class="step-num">02</span>
-            <h2>Validación y Supervisión</h2>
-            <p>Verifique el cálculo VLSM de cada estudiante y habilite su estación desde el monitor en vivo.</p>
-          </article>
-          <article class="ev-card pillar">
-            <span class="step-num">03</span>
-            <h2>Evidencias Verificables</h2>
-            <p>Revise comandos Cisco IOS, archivos .pkt e incidentes consolidados en paquetes firmados SHA-256.</p>
-          </article>
-        </section>
+        <aside class="ev-card summary-box" aria-label="Alcance del sistema">
+          <h2>Flujo de evaluación en laboratorio</h2>
+          <dl class="flow-list">
+            <div class="flow-item">
+              <dt>Preparación de sesión</dt>
+              <dd>Definición de parcial, recuperatorio o final, carga de grupos VLSM, sorteo y token único del aula.</dd>
+            </div>
+            <div class="flow-item">
+              <dt>Habilitación individual</dt>
+              <dd>Control en vivo de estaciones conectadas y habilitación tras la revisión manual del cálculo VLSM.</dd>
+            </div>
+            <div class="flow-item">
+              <dt>Paquete verificable</dt>
+              <dd>Recopilación de comandos IOS, archivo .pkt, incidentes y firma criptográfica SHA-256 por estudiante.</dd>
+            </div>
+          </dl>
+        </aside>
       </main>
 
       <footer class="foot">
-        <span>EVIDENS · Ingeniería de Sistemas — UCB Regional Cochabamba</span>
+        <span>EVIDENS · Asignatura Redes de Computadoras I — UCB Regional Cochabamba</span>
       </footer>
     </div>
   `,
@@ -83,28 +83,45 @@ import { ThemeService } from '../../core/services/theme.service';
     .landing { min-height: 100vh; display: flex; flex-direction: column; background: var(--ev-bg); }
     .top-bar {
       display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-      padding: 0.9rem 1.75rem; background: var(--ev-surface);
+      padding: 0.85rem 2rem; background: var(--ev-surface);
       border-bottom: 1px solid var(--ev-border); flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 0.7rem; }
-    .brand-logo { width: 34px; height: 34px; border-radius: 8px; object-fit: contain; }
-    .brand strong { display: block; font-size: 1rem; letter-spacing: 0.04em; color: var(--ev-text); }
-    .brand span { display: block; font-size: 0.74rem; color: var(--ev-muted); }
-    .top-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-    .hero-wrap { flex: 1; max-width: 1040px; width: 100%; margin: 0 auto; padding: 3.5rem 1.5rem 2.5rem; }
-    .hero { text-align: center; max-width: 720px; margin: 0 auto 3rem; }
-    .hero h1 { margin: 1rem 0 0.85rem; font-size: clamp(1.7rem, 3.6vw, 2.35rem); line-height: 1.2; }
-    .lead { margin: 0; font-size: 1rem; line-height: 1.6; color: var(--ev-muted); }
-    .cta-row { margin-top: 1.75rem; display: flex; justify-content: center; }
-    .cta-main { padding: 0.72rem 1.5rem; font-size: 0.95rem; }
-    .pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem; }
-    .pillar { display: flex; flex-direction: column; gap: 0.45rem; }
-    .step-num { font-family: Consolas, monospace; font-size: 0.8rem; font-weight: 700; color: var(--ev-accent); }
-    .pillar h2 { margin: 0; font-size: 1rem; }
-    .pillar p { margin: 0; font-size: 0.86rem; line-height: 1.5; color: var(--ev-muted); }
+    .brand-logo { width: 34px; height: 34px; border-radius: 7px; object-fit: contain; }
+    .brand strong { display: block; font-size: 0.98rem; letter-spacing: 0.04em; color: var(--ev-text); }
+    .brand span { display: block; font-size: 0.75rem; color: var(--ev-muted); }
+    .top-actions { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+    .main-wrap {
+      flex: 1; max-width: 1220px; width: 100%; margin: 0 auto;
+      padding: 4rem 2rem 3rem;
+      display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.95fr);
+      gap: 2.5rem; align-items: center;
+    }
+    .kicker {
+      margin: 0 0 0.75rem; font-size: 0.8rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.07em; color: var(--ev-accent);
+    }
+    .intro h1 {
+      margin: 0 0 1rem; font-size: clamp(1.85rem, 3.2vw, 2.55rem);
+      line-height: 1.16; font-weight: 700;
+    }
+    .lead { margin: 0; font-size: 1rem; line-height: 1.6; color: var(--ev-muted); max-width: 56ch; }
+    .cta-row { margin-top: 1.75rem; }
+    .cta-main { padding: 0.7rem 1.45rem; font-size: 0.93rem; }
+    .summary-box { padding: 1.5rem; border-top: 3px solid var(--ev-accent); }
+    .summary-box h2 { margin: 0 0 1.1rem; font-size: 1rem; }
+    .flow-list { margin: 0; display: flex; flex-direction: column; gap: 1rem; }
+    .flow-item { padding-top: 0.9rem; border-top: 1px solid var(--ev-border); }
+    .flow-item:first-child { padding-top: 0; border-top: none; }
+    .flow-item dt { font-size: 0.88rem; font-weight: 700; color: var(--ev-text); margin-bottom: 0.2rem; }
+    .flow-item dd { margin: 0; font-size: 0.84rem; line-height: 1.5; color: var(--ev-muted); }
     .foot {
-      text-align: center; padding: 1.15rem; font-size: 0.78rem;
+      text-align: center; padding: 1rem 1.5rem; font-size: 0.78rem;
       color: var(--ev-muted); border-top: 1px solid var(--ev-border); background: var(--ev-surface);
+    }
+    @media (max-width: 860px) {
+      .main-wrap { grid-template-columns: 1fr; padding: 2.25rem 1.25rem; gap: 1.5rem; }
+      .top-bar { padding: 0.8rem 1.25rem; }
     }
   `,
 })
