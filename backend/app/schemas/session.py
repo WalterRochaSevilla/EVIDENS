@@ -1,0 +1,73 @@
+"""Schemas Pydantic v2 para sesiones de examen, grupos VLSM y validación de tokens."""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+ExamTypeLiteral = Literal["parcial_1", "parcial_2", "recuperatorio", "final"]
+
+
+class VlsmGroupSchema(BaseModel):
+    name: str = Field(..., min_length=1, max_length=40)
+    content: str = Field(..., min_length=1)
+    students: list[str] = Field(default_factory=list)
+
+
+class ExamSessionCreate(BaseModel):
+    name: str = Field(..., min_length=3, max_length=150)
+    type: ExamTypeLiteral
+    general_token: str = Field(..., min_length=3, max_length=16)
+    duration_minutes: int = Field(default=90, ge=10, le=240)
+    vlsm_groups: list[VlsmGroupSchema] = Field(..., min_length=1)
+    instructions_file_name: str | None = None
+    topology_file_name: str | None = None
+
+
+class ExamSessionResponse(BaseModel):
+    id: int
+    name: str
+    type: str
+    general_token: str
+    duration_minutes: int
+    started_at: datetime | None
+    ended_at: datetime | None
+    vlsm_groups: list[VlsmGroupSchema]
+    instructions_file_name: str | None
+    topology_file_name: str | None
+    uses_default_topology: bool
+
+
+class TokenValidateRequest(BaseModel):
+    token: str = Field(..., min_length=1, max_length=20)
+    student_name: str = Field(..., min_length=2, max_length=150)
+    station_mac: str = Field(default="", max_length=17)
+
+
+class TokenValidateResponse(BaseModel):
+    valid: bool
+    session_id: int
+    session_name: str
+    student_name: str
+    station_token: str
+    vlsm_group: str
+    vlsm_content: str
+    duration_minutes: int
+    enabled: bool
+
+
+class StationSummaryResponse(BaseModel):
+    token_id: int
+    station_token: str
+    student_name: str
+    station_mac: str | None
+    vlsm_group: str
+    validated_at: datetime | None
+    enabled_at: datetime | None
+
+
+class StationControlResponse(BaseModel):
+    habilitado: bool
+    duracion_segundos: int
+    accion: str = ""
+    delta_segundos: int = 0

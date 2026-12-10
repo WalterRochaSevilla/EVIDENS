@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ExamSessionService } from '../../core/services/exam-session.service';
@@ -13,11 +13,16 @@ import { CreateSessionFormComponent } from './create-session-form.component';
         <div>
           <span class="ev-badge ev-badge-ok">● Sesión activa</span>
           <h1>{{ session.name }}</h1>
-          <p class="subtitle">Iniciada: {{ session.createdAt }} · Duración: {{ session.durationMinutes }} min</p>
+          <p class="subtitle">Duración: {{ session.duration_minutes }} min · Estaciones conectadas: {{ sessionService.stations().length }}</p>
         </div>
         <div class="actions">
           <a routerLink="/monitor" class="ev-btn ev-btn-primary">Abrir Monitor en Vivo</a>
-          <button type="button" class="ev-btn ev-btn-danger" (click)="sessionService.finishActiveSession()">
+          <button
+            type="button"
+            class="ev-btn ev-btn-danger"
+            [disabled]="sessionService.busy()"
+            (click)="sessionService.finishActiveSession()"
+          >
             Finalizar sesión
           </button>
         </div>
@@ -26,21 +31,18 @@ import { CreateSessionFormComponent } from './create-session-form.component';
       <div class="summary-grid">
         <article class="ev-card token-card">
           <span class="label">Token general del aula</span>
-          <strong class="big-token">{{ session.generalToken }}</strong>
+          <strong class="big-token">{{ session.general_token }}</strong>
           <p class="muted">Proyecte este código para que los estudiantes ingresen junto con su nombre.</p>
         </article>
 
         <article class="ev-card">
           <span class="label">Recursos configurados</span>
           <ul class="meta-list">
-            <li><strong>Grupos VLSM:</strong> {{ session.vlsmGroups.length }} cargados</li>
-            <li>
-              <strong>Instrucciones:</strong>
-              {{ session.instructionsFileName || 'Sin documento cargado' }}
-            </li>
+            <li><strong>Grupos VLSM:</strong> {{ session.vlsm_groups.length }} cargados</li>
+            <li><strong>Instrucciones:</strong> {{ session.instructions_file_name || 'Sin documento cargado' }}</li>
             <li>
               <strong>Topología (.pkt):</strong>
-              {{ session.usesDefaultTopology ? 'Topología base vacía' : session.topologyFileName }}
+              {{ session.uses_default_topology ? 'Topología base vacía' : session.topology_file_name }}
             </li>
           </ul>
         </article>
@@ -49,7 +51,7 @@ import { CreateSessionFormComponent } from './create-session-form.component';
       <section class="ev-card">
         <h2>Distribución de grupos VLSM</h2>
         <div class="groups-grid">
-          @for (group of session.vlsmGroups; track group.name) {
+          @for (group of session.vlsm_groups; track group.name) {
             <article class="group-item">
               <div class="group-title">
                 <strong>{{ group.name }}</strong>
@@ -75,6 +77,9 @@ import { CreateSessionFormComponent } from './create-session-form.component';
           <p class="subtitle">No hay ninguna sesión en curso. Configure los archivos y parámetros para iniciar.</p>
         </div>
       </section>
+      @if (sessionService.error()) {
+        <p class="err-box">{{ sessionService.error() }}</p>
+      }
       <app-create-session-form />
     }
   `,
@@ -94,8 +99,13 @@ import { CreateSessionFormComponent } from './create-session-form.component';
     .group-item { border: 1px solid var(--ev-border); border-radius: 8px; padding: 0.8rem; background: #fafafa; }
     .group-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; font-size: 0.88rem; }
     .students { margin: 0; padding-left: 1.1rem; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.15rem; }
+    .err-box { margin: 0 0 1rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: var(--ev-danger-bg); color: var(--ev-danger); font-size: 0.86rem; }
   `,
 })
-export class ExamDashboardComponent {
+export class ExamDashboardComponent implements OnInit {
   protected readonly sessionService = inject(ExamSessionService);
+
+  ngOnInit(): void {
+    this.sessionService.loadActiveSession();
+  }
 }

@@ -105,11 +105,11 @@ export class CreateSessionFormComponent {
     this.sessionService.createSession({
       name: this.name(),
       type: this.type(),
-      generalToken: this.generalToken(),
-      durationMinutes: this.durationMinutes(),
-      vlsmGroups: this.vlsmGroups(),
-      instructionsFileName: this.instructionsFileName(),
-      topologyFileName: this.topologyFileName(),
+      general_token: this.generalToken(),
+      duration_minutes: this.durationMinutes(),
+      vlsm_groups: this.vlsmGroups(),
+      instructions_file_name: this.instructionsFileName(),
+      topology_file_name: this.topologyFileName(),
     });
   }
 

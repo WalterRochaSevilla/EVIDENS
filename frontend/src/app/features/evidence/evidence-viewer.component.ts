@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 
 import { ExamSessionService } from '../../core/services/exam-session.service';
 
@@ -25,9 +25,9 @@ import { ExamSessionService } from '../../core/services/exam-session.service';
           <article class="ev-card session-row">
             <div>
               <strong>{{ session.name }}</strong>
-              <p class="muted">Fecha: {{ session.createdAt }} · {{ session.vlsmGroups.length }} grupos VLSM</p>
+              <p class="muted">{{ session.vlsm_groups.length }} grupos VLSM · Token: {{ session.general_token }}</p>
             </div>
-            <span class="ev-badge ev-badge-neutral">0 paquetes recibidos</span>
+            <span class="ev-badge ev-badge-neutral">Sin paquetes aún</span>
           </article>
         }
       </div>
@@ -42,6 +42,10 @@ import { ExamSessionService } from '../../core/services/exam-session.service';
     .session-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
   `,
 })
-export class EvidenceViewerComponent {
+export class EvidenceViewerComponent implements OnInit {
   protected readonly sessionService = inject(ExamSessionService);
+
+  ngOnInit(): void {
+    this.sessionService.loadFinishedSessions();
+  }
 }

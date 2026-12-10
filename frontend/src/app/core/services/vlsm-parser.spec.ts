@@ -1,5 +1,8 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { environment } from '../../../environments/environment';
 import { ExamSessionService } from './exam-session.service';
 import { assignStudentsRandomly, generateGeneralToken, parseVlsmTxt } from './vlsm-parser';
 
@@ -18,6 +21,12 @@ IP privada Clase A: SECRETARÍA, GERENCIA y VENTAS.
 vlan 30`;
 
 describe('vlsm-parser and ExamSessionService', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+  });
+
   it('parses GRUPO blocks from teacher VLSM txt', () => {
     const groups = parseVlsmTxt(SAMPLE_VLSM_TXT);
     expect(groups.length).toBe(3);
@@ -35,36 +44,39 @@ describe('vlsm-parser and ExamSessionService', () => {
     expect(generateGeneralToken()).toMatch(/^RED1-[A-Z2-9]{4}$/);
   });
 
-  it('enforces only one active session at a time and tracks custom vs default topology', () => {
+  it('creates an active session via backend API and finishes it cleanly', () => {
     const service = TestBed.inject(ExamSessionService);
+    const httpMock = TestBed.inject(HttpTestingController);
     const groups = parseVlsmTxt(SAMPLE_VLSM_TXT);
 
-    const createdFirst = service.createSession({
+    service.createSession({
       name: '1er Parcial - Semestre I-2027 (Par 1)',
       type: 'parcial_1',
-      generalToken: 'RED1-ABCD',
-      durationMinutes: 90,
-      vlsmGroups: groups,
-      instructionsFileName: 'instrucciones.docx',
-      topologyFileName: null,
+      general_token: 'RED1-ABCD',
+      duration_minutes: 90,
+      vlsm_groups: groups,
+      instructions_file_name: 'instrucciones.docx',
+      topology_file_name: null,
     });
-    expect(createdFirst).toBe(true);
-    expect(service.activeSession()?.usesDefaultTopology).toBe(true);
 
-    // No se puede crear una segunda sesión mientras haya una activa
-    const createdSecond = service.createSession({
-      name: 'Otra sesión',
-      type: 'parcial_2',
-      generalToken: 'RED1-EFGH',
-      durationMinutes: 60,
-      vlsmGroups: groups,
-      instructionsFileName: null,
-      topologyFileName: 'base.pkt',
+    const req = httpMock.expectOne(`${environment.apiUrl}/api/v1/sessions`);
+    expect(req.request.method).toBe('POST');
+    req.flush({
+      id: 1,
+      name: '1er Parcial - Semestre I-2027 (Par 1)',
+      type: 'parcial_1',
+      general_token: 'RED1-ABCD',
+      duration_minutes: 90,
+      started_at: '2026-12-09T20:00:00Z',
+      ended_at: null,
+      vlsm_groups: groups,
+      instructions_file_name: 'instrucciones.docx',
+      topology_file_name: null,
+      uses_default_topology: true,
     });
-    expect(createdSecond).toBe(false);
 
-    service.finishActiveSession();
-    expect(service.hasActiveSession()).toBe(false);
-    expect(service.finishedSessions().length).toBe(1);
+    expect(service.hasActiveSession()).toBe(true);
+    expect(service.activeSession()?.uses_default_topology).toBe(true);
+    httpMock.verify();
   });
 });

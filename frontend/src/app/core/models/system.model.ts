@@ -19,16 +19,27 @@ export interface VlsmGroup {
 }
 
 export interface ActiveExamSession {
-  id: string;
+  id: number;
   name: string;
   type: ExamType;
-  generalToken: string;
-  durationMinutes: number;
-  createdAt: string;
-  vlsmGroups: VlsmGroup[];
-  instructionsFileName: string | null;
-  topologyFileName: string | null;
-  usesDefaultTopology: boolean;
+  general_token: string;
+  duration_minutes: number;
+  started_at: string | null;
+  ended_at: string | null;
+  vlsm_groups: VlsmGroup[];
+  instructions_file_name: string | null;
+  topology_file_name: string | null;
+  uses_default_topology: boolean;
+}
+
+export interface StationSummary {
+  token_id: number;
+  station_token: string;
+  student_name: string;
+  station_mac: string | null;
+  vlsm_group: string;
+  validated_at: string | null;
+  enabled_at: string | null;
 }
 
 export interface NavItem {

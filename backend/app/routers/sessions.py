@@ -1,0 +1,56 @@
+"""Router HTTP para gestión de sesiones de examen y estaciones conectadas."""
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.schemas.session import (
+    ExamSessionCreate,
+    ExamSessionResponse,
+    StationSummaryResponse,
+)
+from app.services import session_service, token_service
+
+router = APIRouter(prefix="/api/v1/sessions", tags=["Sesiones"])
+
+
+@router.post("", response_model=ExamSessionResponse, status_code=status.HTTP_201_CREATED)
+async def create_exam_session(
+    payload: ExamSessionCreate, db: AsyncSession = Depends(get_db)
+) -> ExamSessionResponse:
+    return await session_service.create_session(db, payload)
+
+
+@router.get("/active", response_model=ExamSessionResponse | None)
+async def get_active_exam_session(
+    db: AsyncSession = Depends(get_db),
+) -> ExamSessionResponse | None:
+    return await session_service.get_active_session(db)
+
+
+@router.get("/finished", response_model=list[ExamSessionResponse])
+async def list_finished_exam_sessions(
+    db: AsyncSession = Depends(get_db),
+) -> list[ExamSessionResponse]:
+    return await session_service.list_finished_sessions(db)
+
+
+@router.post("/{session_id}/finish", response_model=ExamSessionResponse)
+async def finish_exam_session(
+    session_id: int, db: AsyncSession = Depends(get_db)
+) -> ExamSessionResponse:
+    return await session_service.finish_session(db, session_id)
+
+
+@router.get("/{session_id}/stations", response_model=list[StationSummaryResponse])
+async def list_stations(
+    session_id: int, db: AsyncSession = Depends(get_db)
+) -> list[StationSummaryResponse]:
+    return await token_service.list_session_stations(db, session_id)
+
+
+@router.post("/stations/{token_id}/enable", response_model=StationSummaryResponse)
+async def enable_student_station(
+    token_id: int, db: AsyncSession = Depends(get_db)
+) -> StationSummaryResponse:
+    return await token_service.enable_station(db, token_id)

@@ -1,13 +1,13 @@
 """Persistencia incremental, firma directa del JSON/.pkt, reportes .txt y empaquetado ZIP."""
 
-import hashlib, json, re, shutil, time, urllib.request, zipfile
+import hashlib, json, re, shutil, time, zipfile
 from pathlib import Path
 from typing import Any
 
 from capture.buffer_video import consolidar_video_resumen
 from capture.clasificador_cli import agrupar_evidencia_por_dispositivo
 from core.configuracion import (
-    DEFAULT_SERVER_URL, obtener_archivo_sesion_activa,
+    obtener_archivo_sesion_activa,
     obtener_directorio_base_evidencias, obtener_ruta_plantilla_pkt,
 )
 from core.exportador_txt import exportar_reportes_txt
@@ -183,17 +183,3 @@ def consolidar_y_empaquetar_entrega(
         f"• Reportes: desarrollo_examen.json (firmado), cronologia_completa.txt, comandos_por_dispositivo.txt\n"
         f"• Paquete ZIP: {ruta_zip.name}\n• SHA-256 JSON: {hash_json[:32]}..."
     )
-
-
-def consultar_orden_servidor(token: str, mac: str) -> dict[str, Any] | None:
-    if not token:
-        return None
-    url = f"{DEFAULT_SERVER_URL.rstrip('/')}/api/v1/examen/control/{token}?mac={mac}"
-    try:
-        req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=0.35) as resp:
-            if resp.status == 200:
-                return json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        pass
-    return None

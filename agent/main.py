@@ -16,8 +16,9 @@ from control.gestor_pkt import guardar_y_cerrar_packet_tracer
 from control.monitor_procesos import MonitorProcesosRemotos
 from control.monitor_usb import MonitorUSB
 from control.validador_mac import obtener_mac_principal
+from core.cliente_api import consultar_orden_servidor, validar_token_en_servidor
 from core.configuracion import BUFFER_VIDEO_SECONDS, CHECKPOINT_INTERVAL_SEC, SERVER_POLL_INTERVAL_SEC, obtener_directorio_base_evidencias
-from core.recuperacion import anexar_eventos_jsonl, calcular_rutas_estudiante, cargar_sesion_interrumpida, consolidar_y_empaquetar_entrega, consultar_orden_servidor, guardar_checkpoint_estado, limpiar_marca_sesion_activa, listar_archivos_pkt, preparar_carpetas_estudiante
+from core.recuperacion import anexar_eventos_jsonl, calcular_rutas_estudiante, cargar_sesion_interrumpida, consolidar_y_empaquetar_entrega, guardar_checkpoint_estado, limpiar_marca_sesion_activa, listar_archivos_pkt, preparar_carpetas_estudiante
 from ui.ventanas_tk import InterfazFases
 
 _VENTANAS_PROPIAS_IGNORAR = ("evidens - cliente", "autorización docente", "panel de control docente")
@@ -75,15 +76,20 @@ class OrquestadorAgente:
         self._arrancar_examen_con_hora_fin(float(sesion.get("hora_fin", time.time() + 1800)), es_recuperacion=True)
 
     def _procesar_registro_inicial(self, nombre: str, token: str) -> None:
-        self.nombre_estudiante, self.token_actual = nombre, token
-        self.carpeta_estudiante, self.carpeta_trabajo = calcular_rutas_estudiante(nombre)
-        detalles = f"Estudiante : {nombre}\nMAC Equipo : {self.mac_estacion}\n\nRed asignada: 192.168.10.0/24\n- Subred A (LAN Servidores): 60 hosts\n- Subred B (LAN Docencia): 30 hosts\n- Subred C (LAN Enlace WAN): 2 hosts"
-        self.app.mostrar_fase_vlsm({"detalles": detalles}, lambda: self._arrancar_examen_con_hora_fin(time.time() + 5400))
+        datos, error = validar_token_en_servidor(nombre, token, self.mac_estacion)
+        if error or not datos:
+            messagebox.showerror("Token no válido", error or "No existe una sesión de examen activa."); return
+        self.nombre_estudiante, self.token_actual = str(datos.get("student_name", nombre)), str(datos.get("station_token", token))
+        duracion_seg = int(datos.get("duration_minutes", 90)) * 60
+        self.carpeta_estudiante, self.carpeta_trabajo = calcular_rutas_estudiante(self.nombre_estudiante)
+        detalles = f"Sesión     : {datos.get('session_name', '')}\nEstudiante : {self.nombre_estudiante}  |  Grupo: {datos.get('vlsm_group', '')}\nMAC Equipo : {self.mac_estacion}\n\n{datos.get('vlsm_content', '')}"
+        if datos.get("enabled"):
+            self._arrancar_examen_con_hora_fin(time.time() + duracion_seg); return
+        self.app.mostrar_fase_vlsm({"detalles": detalles}, lambda: self._arrancar_examen_con_hora_fin(time.time() + duracion_seg))
         self.app.after(SERVER_POLL_INTERVAL_SEC * 1000, self._sondear_habilitacion_vlsm)
 
     def _sondear_habilitacion_vlsm(self) -> None:
-        if not self.app.en_espera_vlsm:
-            return
+        if not self.app.en_espera_vlsm: return
         orden = consultar_orden_servidor(self.token_actual, self.mac_estacion)
         if orden and orden.get("habilitado"):
             self._arrancar_examen_con_hora_fin(time.time() + int(orden.get("duracion_segundos", 5400))); return
@@ -95,10 +101,8 @@ class OrquestadorAgente:
         if not aplicar_bloqueo():
             self._registrar_alerta("BLOQUEO_NO_APLICADO", "hosts", "sistema", volcar=False)
         if not es_recuperacion and self.ruta_pkt_asignado and self.ruta_pkt_asignado.exists():
-            try:
-                os.startfile(str(self.ruta_pkt_asignado))
-            except OSError:
-                pass
+            try: os.startfile(str(self.ruta_pkt_asignado))
+            except OSError: pass
         self.recolector.iniciar()
         aviso = "⚠ SESIÓN RECUPERADA TRAS CIERRE INESPERADO.\n\n" if es_recuperacion else ""
         instrucciones = f"{aviso}1. Trabaje directamente en el archivo .pkt abierto por EVIDENS (guarde con Ctrl+S).\n2. Al concluir el tiempo, EVIDENS guardará y cerrará Packet Tracer automáticamente.\n3. No abra Bloc de notas, navegadores ni conecte memorias USB."
@@ -106,17 +110,13 @@ class OrquestadorAgente:
         self._guardar_checkpoint("EN_CURSO"); self._ciclo_supervision_principal()
 
     def _ciclo_supervision_principal(self) -> None:
-        if not self.app.examen_activo:
-            return
+        if not self.app.examen_activo: return
         self.app.avanzar_un_segundo()
-        if not self.app.examen_activo:
-            return
+        if not self.app.examen_activo: return
         self.buffer_video.capturar_cuadro(); self._resolver_portapapeles_seguro()
         alerta_txt = self._inspeccionar_entorno_y_usb(); self._ticks_transcurridos += 1
-        if self._ticks_transcurridos % CHECKPOINT_INTERVAL_SEC == 0:
-            self._guardar_checkpoint("EN_CURSO")
-        if self._ticks_transcurridos % SERVER_POLL_INTERVAL_SEC == 0:
-            self._procesar_ordenes_remotas()
+        if self._ticks_transcurridos % CHECKPOINT_INTERVAL_SEC == 0: self._guardar_checkpoint("EN_CURSO")
+        if self._ticks_transcurridos % SERVER_POLL_INTERVAL_SEC == 0: self._procesar_ordenes_remotas()
         self.app.actualizar_estado_supervision(len(self.alertas_ventana), len(self.buffer_video.clips_generados), alerta_txt)
         self.app.after(1000, self._ciclo_supervision_principal)
 
