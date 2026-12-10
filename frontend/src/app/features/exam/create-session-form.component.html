@@ -2,18 +2,6 @@
   <section class="ev-card">
     <h2>1. Datos de la sesión</h2>
     <div class="grid-2">
-      <label class="field span-2">
-        <span>Nombre de la sesión (carpeta de evidencias)</span>
-        <input
-          class="ev-input"
-          name="sessionName"
-          [ngModel]="name()"
-          (ngModelChange)="name.set($event)"
-          placeholder="Ej. 1er Parcial - Semestre I-2027 (Par 1)"
-          required
-        />
-      </label>
-
       <label class="field">
         <span>Tipo de evaluación</span>
         <select class="ev-select" name="examType" [ngModel]="type()" (ngModelChange)="type.set($event)">
@@ -22,6 +10,29 @@
           <option value="recuperatorio">Recuperatorio</option>
           <option value="final">Examen Final</option>
         </select>
+      </label>
+
+      <label class="field">
+        <span>Gestión / Semestre</span>
+        <input
+          class="ev-input"
+          name="period"
+          [ngModel]="period()"
+          (ngModelChange)="period.set($event)"
+          placeholder="Ej. Semestre I-2027"
+          required
+        />
+      </label>
+
+      <label class="field">
+        <span>Paralelo o etiqueta (opcional)</span>
+        <input
+          class="ev-input"
+          name="parallel"
+          [ngModel]="parallel()"
+          (ngModelChange)="parallel.set($event)"
+          placeholder="Ej. Paralelo 1"
+        />
       </label>
 
       <label class="field">
@@ -38,6 +49,13 @@
       </label>
 
       <div class="field span-2">
+        <div class="folder-preview">
+          <span class="hint">Carpeta / nombre generado automáticamente:</span>
+          <strong>{{ computedSessionName() }}</strong>
+        </div>
+      </div>
+
+      <div class="field span-2">
         <span>Token general del aula</span>
         <div class="token-row">
           <input
@@ -45,57 +63,96 @@
             name="generalToken"
             [ngModel]="generalToken()"
             (ngModelChange)="generalToken.set($event)"
-            maxlength="12"
+            maxlength="16"
           />
           <button type="button" class="ev-btn ev-btn-ghost" (click)="regenerateToken()">
             Generar otro
           </button>
         </div>
-        <small class="hint">Los estudiantes ingresarán este código junto con su nombre completo.</small>
+        <small class="hint">
+          Código de 9 caracteres con 6 dígitos alfanuméricos aleatorios (más de 1,000 millones de combinaciones).
+        </small>
       </div>
     </div>
   </section>
 
   <section class="ev-card">
-    <h2>2. Distribución VLSM y asignación de grupos</h2>
-    <div class="grid-2">
-      <div class="field">
-        <span>Archivo de grupos VLSM (.txt)</span>
-        <input type="file" accept=".txt" (change)="onVlsmFileSelected($event)" />
-        @if (vlsmFileName()) {
-          <small class="hint ok">Cargado: {{ vlsmFileName() }} ({{ vlsmGroups().length }} grupos detectados)</small>
-        } @else {
-          <small class="hint">Formato esperado: bloques encabezados por GRUPO 1, GRUPO 2, ...</small>
-        }
-      </div>
+    <h2>2. Distribución VLSM y estudiantes inscritos</h2>
 
-      <div class="field">
-        <span>Lista de estudiantes inscritos (opcional)</span>
-        <input type="file" accept=".txt,.csv" (change)="onStudentsFileSelected($event)" />
-        <small class="hint">Suba un .txt/.csv o pegue los apellidos abajo para sortear grupos aquí.</small>
-      </div>
+    <div class="field">
+      <span>Archivo de grupos VLSM (.txt)</span>
+      <app-file-dropzone
+        accept=".txt"
+        formatsHint="Tipos aceptados: .txt (bloques GRUPO 1, GRUPO 2, ...)"
+        [file]="vlsmFile()"
+        (fileSelected)="onVlsmFileChange($event)"
+        (previewRequested)="openPreview($event)"
+      />
+      @if (vlsmGroups().length > 0) {
+        <small class="hint ok">{{ vlsmGroups().length }} grupos VLSM detectados correctamente.</small>
+      }
     </div>
 
-    <div class="field mt">
+    <div class="students-block">
       <div class="label-row">
-        <span>Estudiantes para sorteo (uno por línea)</span>
+        <span>Estudiantes inscritos para sorteo (opcional)</span>
+        <div class="mode-switch" role="group" aria-label="Modo de carga de estudiantes">
+          <button
+            type="button"
+            class="ev-btn ev-btn-sm"
+            [class.ev-btn-primary]="studentInputMode() === 'text'"
+            [class.ev-btn-ghost]="studentInputMode() !== 'text'"
+            (click)="studentInputMode.set('text')"
+          >
+            Escribir / Pegar lista
+          </button>
+          <button
+            type="button"
+            class="ev-btn ev-btn-sm"
+            [class.ev-btn-primary]="studentInputMode() === 'file'"
+            [class.ev-btn-ghost]="studentInputMode() !== 'file'"
+            (click)="studentInputMode.set('file')"
+          >
+            Subir archivo (.txt / .csv / .json)
+          </button>
+        </div>
+      </div>
+
+      @if (studentInputMode() === 'text') {
+        <textarea
+          class="ev-textarea"
+          rows="4"
+          name="rawStudents"
+          [ngModel]="rawStudents()"
+          (ngModelChange)="rawStudents.set($event)"
+          placeholder="Pegue o escriba apellidos/nombres separados por línea, coma (,), punto y coma (;) o punto (.)&#10;Ej: VILLAZON, ZUBIETA; GARRON. CASTILLO"
+        ></textarea>
+        <small class="hint">
+          Acepta saltos de línea, comas, punto y coma o puntos. Desde Excel puede copiar directamente la columna y pegarla aquí.
+        </small>
+      } @else {
+        <app-file-dropzone
+          accept=".txt,.csv,.json"
+          formatsHint="Tipos aceptados: .txt, .csv (exportable desde Excel), .json"
+          [file]="studentsFile()"
+          (fileSelected)="onStudentsFileChange($event)"
+          (previewRequested)="openPreview($event)"
+        />
+      }
+
+      <div class="sorteo-bar">
+        <span class="ev-badge ev-badge-neutral">
+          {{ detectedStudents().length }} estudiante(s) detectado(s)
+        </span>
         <button
           type="button"
-          class="ev-btn ev-btn-ghost btn-sm"
-          [disabled]="vlsmGroups().length === 0 || !rawStudents().trim()"
+          class="ev-btn ev-btn-primary ev-btn-sm"
+          [disabled]="vlsmGroups().length === 0 || detectedStudents().length === 0"
           (click)="sortearGrupos()"
         >
           Sortear grupos
         </button>
       </div>
-      <textarea
-        class="ev-textarea"
-        rows="4"
-        name="rawStudents"
-        [ngModel]="rawStudents()"
-        (ngModelChange)="rawStudents.set($event)"
-        placeholder="VILLAZON&#10;ZUBIETA&#10;GARRON&#10;CASTILLO..."
-      ></textarea>
     </div>
 
     @if (vlsmGroups().length > 0) {
@@ -124,26 +181,28 @@
     <h2>3. Archivos del examen</h2>
     <div class="grid-2">
       <div class="field">
-        <span>Instrucciones del examen (.docx / .doc)</span>
-        <input type="file" accept=".doc,.docx,.pdf" (change)="onInstructionsSelected($event)" />
-        @if (instructionsFileName()) {
-          <small class="hint ok">Cargado: {{ instructionsFileName() }}</small>
-        } @else {
-          <small class="hint">Se abrirá en la estación solo tras validar manualmente el VLSM.</small>
-        }
+        <span>Instrucciones del examen</span>
+        <app-file-dropzone
+          accept=".pdf,.docx,.doc"
+          formatsHint="Tipos aceptados: .pdf (vista previa directa), .docx, .doc"
+          [file]="instructionsFile()"
+          (fileSelected)="instructionsFile.set($event)"
+          (previewRequested)="openPreview($event)"
+        />
+        <small class="hint">Se abrirá en la estación solo tras validar manualmente el VLSM.</small>
       </div>
 
       <div class="field">
         <span>Topología Packet Tracer (.pkt — opcional)</span>
-        <input type="file" accept=".pkt" (change)="onTopologySelected($event)" />
-        @if (topologyFileName()) {
-          <div class="file-tag">
-            <small class="hint ok">Topología personalizada: {{ topologyFileName() }}</small>
-            <button type="button" class="link-clear" (click)="clearTopology()">Quitar</button>
-          </div>
-        } @else {
-          <small class="hint">Si no carga un archivo, se abrirá automáticamente la topología base vacía.</small>
-        }
+        <app-file-dropzone
+          accept=".pkt"
+          formatsHint="Tipos aceptados: .pkt"
+          defaultBadge="Por defecto: plantilla_vacia.pkt"
+          [file]="topologyFile()"
+          (fileSelected)="topologyFile.set($event)"
+          (previewRequested)="openPreview($event)"
+        />
+        <small class="hint">Si no carga una topología, EVIDENS abrirá automáticamente la plantilla base vacía.</small>
       </div>
     </div>
   </section>
@@ -156,3 +215,5 @@
     <button type="submit" class="ev-btn ev-btn-primary">Iniciar sesión de examen</button>
   </div>
 </form>
+
+<app-file-preview-modal [file]="previewFile()" (closed)="previewFile.set(null)" />

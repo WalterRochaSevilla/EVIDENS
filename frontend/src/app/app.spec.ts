@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
@@ -10,23 +12,25 @@ describe('App', () => {
     sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter(routes)],
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
   });
 
-  it('should hide sidebar when not authenticated', () => {
+  it('should hide header and sidebar when not authenticated', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.app-header')).toBeNull();
     expect(compiled.querySelector('.sidebar')).toBeNull();
   });
 
-  it('should show sidebar with EVIDENS brand after teacher login', () => {
+  it('should show header with EVIDENS brand and collapsible sidebar after login', () => {
     const auth = TestBed.inject(AuthService);
-    auth.loginMock('docente@ucb.edu.bo', '123456');
+    auth.loginMock('docente@ucb.edu.bo', 'evidens2026');
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.brand-title')?.textContent).toContain('EVIDENS');
+    expect(compiled.querySelector('.app-header')?.textContent).toContain('Cerrar sesión');
   });
 });

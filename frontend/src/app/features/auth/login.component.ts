@@ -1,132 +1,132 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { AuthService } from '../../core/services/auth.service';
+import { ThemeService } from '../../core/services/theme.service';
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   template: `
     <div class="login-page">
-      <form class="ev-card login-card" (ngSubmit)="onSubmit()">
-        <div class="login-head">
-          <div class="mark">E</div>
-          <div>
-            <h1>EVIDENS</h1>
-            <p class="muted">Redes de Computadoras I · UCB Cochabamba</p>
+      <div class="login-topbar">
+        <a routerLink="/" class="ev-btn ev-btn-ghost ev-btn-sm">← Volver al inicio</a>
+        <button type="button" class="ev-btn ev-btn-ghost ev-btn-sm" (click)="theme.toggle()">
+          {{ theme.isDark() ? '☀ Modo claro' : '☾ Modo oscuro' }}
+        </button>
+      </div>
+
+      <div class="login-center">
+        <form class="ev-card login-card" (ngSubmit)="onSubmit()">
+          <div class="login-head">
+            <img src="evidens-logo.png" alt="Logo EVIDENS" class="logo" />
+            <div>
+              <h1>Acceso Docente</h1>
+              <p class="muted">EVIDENS · Redes de Computadoras I (UCB)</p>
+            </div>
           </div>
-        </div>
 
-        <label class="field">
-          <span>Correo institucional</span>
-          <input
-            class="ev-input"
-            type="email"
-            name="email"
-            [ngModel]="email()"
-            (ngModelChange)="email.set($event)"
-            placeholder="docente@ucb.edu.bo"
-            required
-          />
-        </label>
+          <label class="field">
+            <span>Correo institucional</span>
+            <input
+              class="ev-input"
+              type="email"
+              name="email"
+              autocomplete="username"
+              [ngModel]="email()"
+              (ngModelChange)="email.set($event)"
+              placeholder="docente@ucb.edu.bo"
+              required
+            />
+          </label>
 
-        <label class="field">
-          <span>Contraseña</span>
-          <input
-            class="ev-input"
-            type="password"
-            name="password"
-            [ngModel]="password()"
-            (ngModelChange)="password.set($event)"
-            placeholder="••••••••"
-            required
-          />
-        </label>
+          <div class="field">
+            <label for="login-pass">Contraseña</label>
+            <div class="pass-wrap">
+              <input
+                id="login-pass"
+                class="ev-input pass-input"
+                [type]="showPassword() ? 'text' : 'password'"
+                name="password"
+                autocomplete="current-password"
+                [ngModel]="password()"
+                (ngModelChange)="password.set($event)"
+                placeholder="Ingrese su contraseña"
+                required
+              />
+              <button
+                type="button"
+                class="ev-btn ev-btn-ghost pass-toggle"
+                (click)="togglePassword()"
+                [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+                [title]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+              >
+                @if (showPassword()) {
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94"/>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/>
+                    <line x1="1" y1="1" x2="23" y2="23"/>
+                  </svg>
+                } @else {
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                }
+              </button>
+            </div>
+          </div>
 
-        @if (error()) {
-          <p class="error-msg">{{ error() }}</p>
-        }
+          @if (error()) {
+            <p class="error-msg">{{ error() }}</p>
+          }
 
-        <button type="submit" class="ev-btn ev-btn-primary full">Ingresar</button>
-      </form>
+          <button type="submit" class="ev-btn ev-btn-primary full">Ingresar al Panel</button>
+        </form>
+      </div>
     </div>
   `,
   styles: `
-    .login-page {
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 1.5rem;
-      background: var(--ev-bg);
+    .login-page { min-height: 100vh; display: flex; flex-direction: column; background: var(--ev-bg); }
+    .login-topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.9rem 1.5rem; gap: 0.75rem;
     }
-    .login-card {
-      width: 100%;
-      max-width: 390px;
-      display: flex;
-      flex-direction: column;
-      gap: 1.1rem;
-      padding: 1.85rem;
-    }
-    .login-head {
-      display: flex;
-      align-items: center;
-      gap: 0.85rem;
-      margin-bottom: 0.35rem;
-    }
-    .mark {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: var(--ev-accent);
-      color: #ffffff;
-      font-weight: 700;
-      font-size: 1.2rem;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-    }
-    h1 {
-      margin: 0;
-      font-size: 1.25rem;
-      letter-spacing: 0.03em;
-    }
-    .muted {
-      margin: 0.15rem 0 0;
-      color: var(--ev-muted);
-      font-size: 0.82rem;
-    }
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 0.35rem;
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
+    .login-center { flex: 1; display: grid; place-items: center; padding: 1.5rem; }
+    .login-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 1.1rem; padding: 1.85rem; }
+    .login-head { display: flex; align-items: center; gap: 0.85rem; margin-bottom: 0.25rem; }
+    .logo { width: 42px; height: 42px; border-radius: 10px; object-fit: contain; flex-shrink: 0; }
+    h1 { margin: 0; font-size: 1.25rem; }
+    .muted { margin: 0.15rem 0 0; color: var(--ev-muted); font-size: 0.82rem; }
+    .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; font-weight: 600; }
+    .pass-wrap { display: flex; gap: 0.45rem; align-items: stretch; }
+    .pass-input { flex: 1; min-width: 0; }
+    .pass-toggle { padding: 0 0.7rem; flex-shrink: 0; }
     .error-msg {
-      margin: 0;
-      font-size: 0.82rem;
-      color: var(--ev-danger);
-      background: var(--ev-danger-bg);
-      padding: 0.55rem 0.75rem;
-      border-radius: 7px;
+      margin: 0; font-size: 0.82rem; color: var(--ev-danger);
+      background: var(--ev-danger-bg); padding: 0.55rem 0.75rem; border-radius: 7px;
     }
-    .full {
-      width: 100%;
-    }
+    .full { width: 100%; }
   `,
 })
 export class LoginComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  protected readonly theme = inject(ThemeService);
 
-  protected readonly email = signal<string>('docente@ucb.edu.bo');
-  protected readonly password = signal<string>('123456');
+  protected readonly email = signal<string>('');
+  protected readonly password = signal<string>('');
+  protected readonly showPassword = signal<boolean>(false);
   protected readonly error = signal<string | null>(null);
+
+  protected togglePassword(): void {
+    this.showPassword.update((v) => !v);
+  }
 
   protected onSubmit(): void {
     if (!this.auth.loginMock(this.email(), this.password())) {
-      this.error.set('Complete su correo institucional y contraseña.');
+      this.error.set('Credenciales incorrectas. Verifique su correo y contraseña.');
       return;
     }
     this.error.set(null);

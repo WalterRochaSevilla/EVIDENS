@@ -1,38 +1,82 @@
 @if (auth.isAuthenticated()) {
-  <div class="shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-mark">E</div>
-        <div>
-          <div class="brand-title">EVIDENS</div>
-          <div class="brand-sub">Redes de Computadoras I</div>
-        </div>
+  <div class="layout">
+    <header class="app-header">
+      <div class="header-left">
+        <button
+          type="button"
+          class="ev-btn ev-btn-ghost ev-btn-icon"
+          (click)="toggleMenu()"
+          [attr.aria-expanded]="menuOpen()"
+          aria-label="Desplegar u ocultar menú de navegación"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+
+        <a routerLink="/sesiones" class="brand">
+          <img src="evidens-logo.png" alt="Logo EVIDENS" class="brand-logo" />
+          <div class="brand-text">
+            <span class="brand-title">EVIDENS</span>
+            <span class="brand-sub">Redes I · UCB</span>
+          </div>
+        </a>
+
+        @if (sessionService.hasActiveSession()) {
+          <span class="ev-badge ev-badge-ok session-pill">● Examen activo</span>
+        }
       </div>
 
-      <nav class="nav">
-        @for (item of navItems; track item.route) {
-          <a class="nav-link" [routerLink]="item.route" routerLinkActive="active">
-            {{ item.label }}
-          </a>
-        }
-      </nav>
+      <div class="header-right">
+        <button
+          type="button"
+          class="ev-btn ev-btn-ghost ev-btn-icon"
+          (click)="theme.toggle()"
+          [title]="theme.isDark() ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'"
+          [attr.aria-label]="theme.isDark() ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'"
+        >
+          {{ theme.isDark() ? '☀' : '☾' }}
+        </button>
 
-      <div class="sidebar-foot">
         @if (auth.user(); as teacher) {
-          <div class="teacher-info">
+          <div class="teacher-chip" [title]="teacher.email">
             <span class="teacher-name">{{ teacher.name }}</span>
             <span class="teacher-email">{{ teacher.email }}</span>
           </div>
         }
-        <button type="button" class="ev-btn ev-btn-ghost" (click)="logout()">
+
+        <button type="button" class="ev-btn ev-btn-ghost ev-btn-sm" (click)="logout()">
           Cerrar sesión
         </button>
       </div>
-    </aside>
+    </header>
 
-    <main class="content">
-      <router-outlet />
-    </main>
+    <div class="workspace" [class.sidebar-collapsed]="!menuOpen()">
+      @if (menuOpen()) {
+        <div class="backdrop" (click)="toggleMenu()" aria-hidden="true"></div>
+      }
+
+      <aside class="sidebar" [class.open]="menuOpen()" aria-label="Menú principal">
+        <nav class="nav">
+          @for (item of navItems; track item.route) {
+            <a
+              class="nav-link"
+              [routerLink]="item.route"
+              routerLinkActive="active"
+              (click)="onNavClick()"
+            >
+              {{ item.label }}
+            </a>
+          }
+        </nav>
+      </aside>
+
+      <main class="content">
+        <router-outlet />
+      </main>
+    </div>
   </div>
 } @else {
   <router-outlet />

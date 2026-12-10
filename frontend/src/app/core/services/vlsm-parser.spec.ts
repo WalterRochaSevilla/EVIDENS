@@ -4,7 +4,13 @@ import { TestBed } from '@angular/core/testing';
 
 import { environment } from '../../../environments/environment';
 import { ExamSessionService } from './exam-session.service';
-import { assignStudentsRandomly, generateGeneralToken, parseVlsmTxt } from './vlsm-parser';
+import {
+  assignStudentsRandomly,
+  buildSessionName,
+  generateGeneralToken,
+  parseStudentsList,
+  parseVlsmTxt,
+} from './vlsm-parser';
 
 const SAMPLE_VLSM_TXT = `GRUPO 1
 IP privada Clase A: LABORATORIO, VENTAS y enlaces seriales.
@@ -34,17 +40,25 @@ describe('vlsm-parser and ExamSessionService', () => {
     expect(groups[0].content).toContain('LABORATORIO: 58 hosts.');
   });
 
-  it('distributes students evenly across parsed VLSM groups', () => {
-    const groups = parseVlsmTxt(SAMPLE_VLSM_TXT);
-    const assigned = assignStudentsRandomly(
-      groups,
-      'VILLAZON\nZUBIETA\nGARRON\nCASTILLO\nCAMACHO\nVARGAS'
-    );
-    expect(assigned.map((g) => g.students.length)).toEqual([2, 2, 2]);
-    expect(generateGeneralToken()).toMatch(/^RED1-[A-Z2-9]{4}$/);
+  it('parses smart student lists from delimiters and JSON without duplicates', () => {
+    const fromText = parseStudentsList('Nombre\nVILLAZON, ZUBIETA; GARRON. CASTILLO\n1) CAMACHO\nvillazon');
+    expect(fromText).toEqual(['VILLAZON', 'ZUBIETA', 'GARRON', 'CASTILLO', 'CAMACHO']);
+
+    const fromJson = parseStudentsList('[{"nombre":"VARGAS"},{"nombre":"LOZADA"}]');
+    expect(fromJson).toEqual(['VARGAS', 'LOZADA']);
   });
 
-  it('creates an active session via backend API and finishes it cleanly', () => {
+  it('distributes students evenly and builds secure R1-XXXXXX token and session name', () => {
+    const groups = parseVlsmTxt(SAMPLE_VLSM_TXT);
+    const assigned = assignStudentsRandomly(groups, 'VILLAZON, ZUBIETA; GARRON. CASTILLO\nCAMACHO\nVARGAS');
+    expect(assigned.map((g) => g.students.length)).toEqual([2, 2, 2]);
+    expect(generateGeneralToken()).toMatch(/^R1-[A-Z2-9]{6}$/);
+    expect(buildSessionName('parcial_1', 'Semestre I-2027', 'Par 1')).toBe(
+      '1er Parcial - Semestre I-2027 (Par 1)'
+    );
+  });
+
+  it('creates an active session via backend API cleanly', () => {
     const service = TestBed.inject(ExamSessionService);
     const httpMock = TestBed.inject(HttpTestingController);
     const groups = parseVlsmTxt(SAMPLE_VLSM_TXT);
@@ -52,10 +66,10 @@ describe('vlsm-parser and ExamSessionService', () => {
     service.createSession({
       name: '1er Parcial - Semestre I-2027 (Par 1)',
       type: 'parcial_1',
-      general_token: 'RED1-ABCD',
+      general_token: 'R1-7K4M9P',
       duration_minutes: 90,
       vlsm_groups: groups,
-      instructions_file_name: 'instrucciones.docx',
+      instructions_file_name: 'instrucciones.pdf',
       topology_file_name: null,
     });
 
@@ -65,12 +79,12 @@ describe('vlsm-parser and ExamSessionService', () => {
       id: 1,
       name: '1er Parcial - Semestre I-2027 (Par 1)',
       type: 'parcial_1',
-      general_token: 'RED1-ABCD',
+      general_token: 'R1-7K4M9P',
       duration_minutes: 90,
       started_at: '2026-12-09T20:00:00Z',
       ended_at: null,
       vlsm_groups: groups,
-      instructions_file_name: 'instrucciones.docx',
+      instructions_file_name: 'instrucciones.pdf',
       topology_file_name: null,
       uses_default_topology: true,
     });

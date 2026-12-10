@@ -1,44 +1,61 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ExamType, VlsmGroup } from '../../core/models/system.model';
 import { ExamSessionService } from '../../core/services/exam-session.service';
 import {
   assignStudentsRandomly,
+  buildSessionName,
   generateGeneralToken,
+  parseStudentsList,
   parseVlsmTxt,
 } from '../../core/services/vlsm-parser';
+import { FileDropzoneComponent } from '../../shared/components/file-dropzone.component';
+import { FilePreviewModalComponent } from '../../shared/components/file-preview-modal.component';
 
 @Component({
   selector: 'app-create-session-form',
-  imports: [FormsModule],
+  imports: [FormsModule, FileDropzoneComponent, FilePreviewModalComponent],
   templateUrl: './create-session-form.component.html',
   styleUrl: './create-session-form.component.css',
 })
 export class CreateSessionFormComponent {
   private readonly sessionService = inject(ExamSessionService);
 
-  protected readonly name = signal<string>('');
   protected readonly type = signal<ExamType>('parcial_1');
+  protected readonly period = signal<string>(this.suggestAcademicPeriod());
+  protected readonly parallel = signal<string>('');
   protected readonly durationMinutes = signal<number>(90);
   protected readonly generalToken = signal<string>(generateGeneralToken());
-  protected readonly vlsmFileName = signal<string | null>(null);
+
+  protected readonly vlsmFile = signal<File | null>(null);
   protected readonly vlsmGroups = signal<VlsmGroup[]>([]);
+
+  protected readonly studentInputMode = signal<'text' | 'file'>('text');
+  protected readonly studentsFile = signal<File | null>(null);
   protected readonly rawStudents = signal<string>('');
-  protected readonly instructionsFileName = signal<string | null>(null);
-  protected readonly topologyFileName = signal<string | null>(null);
+
+  protected readonly instructionsFile = signal<File | null>(null);
+  protected readonly topologyFile = signal<File | null>(null);
+
+  protected readonly previewFile = signal<File | null>(null);
   protected readonly errorMsg = signal<string | null>(null);
+
+  protected readonly computedSessionName = computed(() =>
+    buildSessionName(this.type(), this.period(), this.parallel())
+  );
+  protected readonly detectedStudents = computed(() => parseStudentsList(this.rawStudents()));
 
   protected regenerateToken(): void {
     this.generalToken.set(generateGeneralToken());
   }
 
-  protected onVlsmFileSelected(event: Event): void {
-    const file = this.extractFile(event);
+  protected onVlsmFileChange(file: File | null): void {
+    this.vlsmFile.set(file);
     if (!file) {
+      this.vlsmGroups.set([]);
       return;
     }
-    this.vlsmFileName.set(file.name);
     void file.text().then((content) => {
       const parsed = parseVlsmTxt(content);
       if (parsed.length === 0) {
@@ -54,9 +71,10 @@ export class CreateSessionFormComponent {
     });
   }
 
-  protected onStudentsFileSelected(event: Event): void {
-    const file = this.extractFile(event);
+  protected onStudentsFileChange(file: File | null): void {
+    this.studentsFile.set(file);
     if (!file) {
+      this.rawStudents.set('');
       return;
     }
     void file.text().then((content) => {
@@ -72,29 +90,21 @@ export class CreateSessionFormComponent {
       this.errorMsg.set('Primero cargue el archivo .txt de distribución VLSM.');
       return;
     }
+    if (this.detectedStudents().length === 0) {
+      this.errorMsg.set('Ingrese o cargue al menos un estudiante para sortear los grupos.');
+      return;
+    }
     this.errorMsg.set(null);
     this.vlsmGroups.set(assignStudentsRandomly(this.vlsmGroups(), this.rawStudents()));
   }
 
-  protected onInstructionsSelected(event: Event): void {
-    const file = this.extractFile(event);
-    if (file) {
-      this.instructionsFileName.set(file.name);
-    }
-  }
-
-  protected onTopologySelected(event: Event): void {
-    const file = this.extractFile(event);
-    this.topologyFileName.set(file ? file.name : null);
-  }
-
-  protected clearTopology(): void {
-    this.topologyFileName.set(null);
+  protected openPreview(file: File): void {
+    this.previewFile.set(file);
   }
 
   protected onSubmit(): void {
-    if (!this.name().trim()) {
-      this.errorMsg.set('Ingrese un nombre para la sesión (ej. 1er Parcial - Semestre I-2027).');
+    if (!this.period().trim()) {
+      this.errorMsg.set('Indique la gestión académica (ej. Semestre I-2027).');
       return;
     }
     if (this.vlsmGroups().length === 0) {
@@ -103,18 +113,19 @@ export class CreateSessionFormComponent {
     }
     this.errorMsg.set(null);
     this.sessionService.createSession({
-      name: this.name(),
+      name: this.computedSessionName(),
       type: this.type(),
       general_token: this.generalToken(),
       duration_minutes: this.durationMinutes(),
       vlsm_groups: this.vlsmGroups(),
-      instructions_file_name: this.instructionsFileName(),
-      topology_file_name: this.topologyFileName(),
+      instructions_file_name: this.instructionsFile()?.name ?? null,
+      topology_file_name: this.topologyFile()?.name ?? null,
     });
   }
 
-  private extractFile(event: Event): File | null {
-    const input = event.target as HTMLInputElement;
-    return input.files && input.files.length > 0 ? input.files[0] : null;
+  private suggestAcademicPeriod(): string {
+    const now = new Date();
+    const sem = now.getMonth() < 6 ? 'I' : 'II';
+    return `Semestre ${sem}-${now.getFullYear()}`;
   }
 }

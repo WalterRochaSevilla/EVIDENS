@@ -5,7 +5,10 @@
   --ev-accent-border: #99f6e4;
   --ev-bg: #f6f7f9;
   --ev-surface: #ffffff;
+  --ev-surface-alt: #f9fafb;
+  --ev-hover: #f3f4f6;
   --ev-border: #e5e7eb;
+  --ev-border-strong: #d1d5db;
   --ev-text: #1f2937;
   --ev-muted: #6b7280;
   --ev-success: #15803d;
@@ -14,7 +17,32 @@
   --ev-warn-bg: #fefce8;
   --ev-danger: #b91c1c;
   --ev-danger-bg: #fef2f2;
+  --ev-danger-border: #fecaca;
+  --ev-shadow: 0 1px 3px rgba(17, 24, 39, 0.05);
   --ev-radius: 10px;
+}
+
+[data-theme='dark'] {
+  --ev-accent: #14b8a6;
+  --ev-accent-hover: #0d9488;
+  --ev-accent-soft: rgba(20, 184, 166, 0.14);
+  --ev-accent-border: rgba(20, 184, 166, 0.38);
+  --ev-bg: #0f172a;
+  --ev-surface: #1e293b;
+  --ev-surface-alt: #162032;
+  --ev-hover: #283548;
+  --ev-border: #334155;
+  --ev-border-strong: #475569;
+  --ev-text: #f1f5f9;
+  --ev-muted: #94a3b8;
+  --ev-success: #4ade80;
+  --ev-success-bg: rgba(34, 197, 94, 0.15);
+  --ev-warn: #facc15;
+  --ev-warn-bg: rgba(234, 179, 8, 0.15);
+  --ev-danger: #f87171;
+  --ev-danger-bg: rgba(239, 68, 68, 0.15);
+  --ev-danger-border: rgba(248, 113, 113, 0.35);
+  --ev-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 *,
@@ -27,11 +55,13 @@ html,
 body {
   margin: 0;
   padding: 0;
-  height: 100%;
+  min-height: 100%;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   background-color: var(--ev-bg);
   color: var(--ev-text);
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .ev-card {
@@ -39,7 +69,7 @@ body {
   border: 1px solid var(--ev-border);
   border-radius: var(--ev-radius);
   padding: 1.35rem;
-  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.03);
+  box-shadow: var(--ev-shadow);
 }
 
 .ev-btn {
@@ -50,11 +80,30 @@ body {
   padding: 0.55rem 1rem;
   border-radius: 8px;
   border: 1px solid transparent;
+  font-family: inherit;
   font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.ev-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ev-btn-sm {
+  padding: 0.38rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.ev-btn-icon {
+  padding: 0.45rem;
+  width: 36px;
+  height: 36px;
 }
 
 .ev-btn-primary {
@@ -62,13 +111,8 @@ body {
   color: #ffffff;
 }
 
-.ev-btn-primary:hover {
+.ev-btn-primary:hover:not(:disabled) {
   background: var(--ev-accent-hover);
-}
-
-.ev-btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .ev-btn-ghost {
@@ -77,19 +121,19 @@ body {
   color: var(--ev-text);
 }
 
-.ev-btn-ghost:hover {
-  background: #f9fafb;
-  border-color: #d1d5db;
+.ev-btn-ghost:hover:not(:disabled) {
+  background: var(--ev-hover);
+  border-color: var(--ev-border-strong);
 }
 
 .ev-btn-danger {
   background: var(--ev-danger-bg);
-  border-color: #fecaca;
+  border-color: var(--ev-danger-border);
   color: var(--ev-danger);
 }
 
-.ev-btn-danger:hover {
-  background: #fee2e2;
+.ev-btn-danger:hover:not(:disabled) {
+  filter: brightness(0.95);
 }
 
 .ev-badge {
@@ -113,7 +157,7 @@ body {
 }
 
 .ev-badge-neutral {
-  background: #f3f4f6;
+  background: var(--ev-hover);
   color: var(--ev-muted);
 }
 
@@ -135,5 +179,5 @@ body {
 .ev-textarea:focus {
   outline: none;
   border-color: var(--ev-accent);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
 }

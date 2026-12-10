@@ -84,19 +84,19 @@ import { CreateSessionFormComponent } from './create-session-form.component';
     }
   `,
   styles: `
-    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.35rem; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.35rem; flex-wrap: wrap; }
     h1 { margin: 0.35rem 0 0; font-size: 1.45rem; }
     h2 { margin: 0 0 1rem; font-size: 1rem; }
     .subtitle { margin: 0.25rem 0 0; color: var(--ev-muted); font-size: 0.88rem; }
     .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
-    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-bottom: 1.15rem; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.15rem; }
     .label { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ev-muted); }
     .token-card { border-color: var(--ev-accent-border); background: var(--ev-accent-soft); }
-    .big-token { display: block; font-family: Consolas, monospace; font-size: 2rem; letter-spacing: 0.1em; color: var(--ev-accent); margin: 0.35rem 0; }
+    .big-token { display: block; font-family: Consolas, monospace; font-size: 1.9rem; letter-spacing: 0.08em; color: var(--ev-accent); margin: 0.35rem 0; word-break: break-all; }
     .muted { margin: 0; font-size: 0.82rem; color: var(--ev-muted); }
     .meta-list { margin: 0.6rem 0 0; padding-left: 1.1rem; font-size: 0.88rem; display: flex; flex-direction: column; gap: 0.35rem; }
     .groups-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.85rem; }
-    .group-item { border: 1px solid var(--ev-border); border-radius: 8px; padding: 0.8rem; background: #fafafa; }
+    .group-item { border: 1px solid var(--ev-border); border-radius: 8px; padding: 0.8rem; background: var(--ev-surface-alt); }
     .group-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; font-size: 0.88rem; }
     .students { margin: 0; padding-left: 1.1rem; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.15rem; }
     .err-box { margin: 0 0 1rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: var(--ev-danger-bg); color: var(--ev-danger); font-size: 0.86rem; }
