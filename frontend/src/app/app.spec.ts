@@ -1,23 +1,32 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
 import { App } from './app';
+import { routes } from './app.routes';
+import { AuthService } from './core/services/auth.service';
 
 describe('App', () => {
   beforeEach(async () => {
+    sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: [provideRouter(routes)],
     }).compileComponents();
   });
 
-  it('should create the app', () => {
+  it('should hide sidebar when not authenticated', () => {
     const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance;
-    expect(app).toBeTruthy();
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.sidebar')).toBeNull();
   });
 
-  it('should render title', async () => {
+  it('should show sidebar with EVIDENS brand after teacher login', () => {
+    const auth = TestBed.inject(AuthService);
+    auth.loginMock('docente@ucb.edu.bo', '123456');
     const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
+    fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Hello, frontend');
+    expect(compiled.querySelector('.brand-title')?.textContent).toContain('EVIDENS');
   });
 });

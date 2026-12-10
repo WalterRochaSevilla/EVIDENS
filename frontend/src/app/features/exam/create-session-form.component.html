@@ -1,0 +1,158 @@
+<form class="form-stack" (ngSubmit)="onSubmit()">
+  <section class="ev-card">
+    <h2>1. Datos de la sesión</h2>
+    <div class="grid-2">
+      <label class="field span-2">
+        <span>Nombre de la sesión (carpeta de evidencias)</span>
+        <input
+          class="ev-input"
+          name="sessionName"
+          [ngModel]="name()"
+          (ngModelChange)="name.set($event)"
+          placeholder="Ej. 1er Parcial - Semestre I-2027 (Par 1)"
+          required
+        />
+      </label>
+
+      <label class="field">
+        <span>Tipo de evaluación</span>
+        <select class="ev-select" name="examType" [ngModel]="type()" (ngModelChange)="type.set($event)">
+          <option value="parcial_1">1er Parcial</option>
+          <option value="parcial_2">2do Parcial</option>
+          <option value="recuperatorio">Recuperatorio</option>
+          <option value="final">Examen Final</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Duración (minutos)</span>
+        <input
+          class="ev-input"
+          type="number"
+          min="15"
+          max="240"
+          name="duration"
+          [ngModel]="durationMinutes()"
+          (ngModelChange)="durationMinutes.set(+$event)"
+        />
+      </label>
+
+      <div class="field span-2">
+        <span>Token general del aula</span>
+        <div class="token-row">
+          <input
+            class="ev-input token-input"
+            name="generalToken"
+            [ngModel]="generalToken()"
+            (ngModelChange)="generalToken.set($event)"
+            maxlength="12"
+          />
+          <button type="button" class="ev-btn ev-btn-ghost" (click)="regenerateToken()">
+            Generar otro
+          </button>
+        </div>
+        <small class="hint">Los estudiantes ingresarán este código junto con su nombre completo.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="ev-card">
+    <h2>2. Distribución VLSM y asignación de grupos</h2>
+    <div class="grid-2">
+      <div class="field">
+        <span>Archivo de grupos VLSM (.txt)</span>
+        <input type="file" accept=".txt" (change)="onVlsmFileSelected($event)" />
+        @if (vlsmFileName()) {
+          <small class="hint ok">Cargado: {{ vlsmFileName() }} ({{ vlsmGroups().length }} grupos detectados)</small>
+        } @else {
+          <small class="hint">Formato esperado: bloques encabezados por GRUPO 1, GRUPO 2, ...</small>
+        }
+      </div>
+
+      <div class="field">
+        <span>Lista de estudiantes inscritos (opcional)</span>
+        <input type="file" accept=".txt,.csv" (change)="onStudentsFileSelected($event)" />
+        <small class="hint">Suba un .txt/.csv o pegue los apellidos abajo para sortear grupos aquí.</small>
+      </div>
+    </div>
+
+    <div class="field mt">
+      <div class="label-row">
+        <span>Estudiantes para sorteo (uno por línea)</span>
+        <button
+          type="button"
+          class="ev-btn ev-btn-ghost btn-sm"
+          [disabled]="vlsmGroups().length === 0 || !rawStudents().trim()"
+          (click)="sortearGrupos()"
+        >
+          Sortear grupos
+        </button>
+      </div>
+      <textarea
+        class="ev-textarea"
+        rows="4"
+        name="rawStudents"
+        [ngModel]="rawStudents()"
+        (ngModelChange)="rawStudents.set($event)"
+        placeholder="VILLAZON&#10;ZUBIETA&#10;GARRON&#10;CASTILLO..."
+      ></textarea>
+    </div>
+
+    @if (vlsmGroups().length > 0) {
+      <div class="groups-grid">
+        @for (group of vlsmGroups(); track group.name) {
+          <article class="group-box">
+            <header class="group-head">
+              <strong>{{ group.name }}</strong>
+              <span class="ev-badge ev-badge-neutral">{{ group.students.length }} asignados</span>
+            </header>
+            @if (group.students.length > 0) {
+              <ul class="student-list">
+                @for (student of group.students; track student) {
+                  <li>{{ student }}</li>
+                }
+              </ul>
+            }
+            <pre class="vlsm-preview">{{ group.content }}</pre>
+          </article>
+        }
+      </div>
+    }
+  </section>
+
+  <section class="ev-card">
+    <h2>3. Archivos del examen</h2>
+    <div class="grid-2">
+      <div class="field">
+        <span>Instrucciones del examen (.docx / .doc)</span>
+        <input type="file" accept=".doc,.docx,.pdf" (change)="onInstructionsSelected($event)" />
+        @if (instructionsFileName()) {
+          <small class="hint ok">Cargado: {{ instructionsFileName() }}</small>
+        } @else {
+          <small class="hint">Se abrirá en la estación solo tras validar manualmente el VLSM.</small>
+        }
+      </div>
+
+      <div class="field">
+        <span>Topología Packet Tracer (.pkt — opcional)</span>
+        <input type="file" accept=".pkt" (change)="onTopologySelected($event)" />
+        @if (topologyFileName()) {
+          <div class="file-tag">
+            <small class="hint ok">Topología personalizada: {{ topologyFileName() }}</small>
+            <button type="button" class="link-clear" (click)="clearTopology()">Quitar</button>
+          </div>
+        } @else {
+          <small class="hint">Si no carga un archivo, se abrirá automáticamente la topología base vacía.</small>
+        }
+      </div>
+    </div>
+  </section>
+
+  @if (errorMsg()) {
+    <p class="error-banner">{{ errorMsg() }}</p>
+  }
+
+  <div class="submit-row">
+    <button type="submit" class="ev-btn ev-btn-primary">Iniciar sesión de examen</button>
+  </div>
+</form>

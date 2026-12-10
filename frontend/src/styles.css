@@ -1,1 +1,139 @@
-/* You can add global styles to this file, and also import other style files */
+:root {
+  --ev-accent: #0f766e;
+  --ev-accent-hover: #115e59;
+  --ev-accent-soft: #f0fdfa;
+  --ev-accent-border: #99f6e4;
+  --ev-bg: #f6f7f9;
+  --ev-surface: #ffffff;
+  --ev-border: #e5e7eb;
+  --ev-text: #1f2937;
+  --ev-muted: #6b7280;
+  --ev-success: #15803d;
+  --ev-success-bg: #ecfdf5;
+  --ev-warn: #a16207;
+  --ev-warn-bg: #fefce8;
+  --ev-danger: #b91c1c;
+  --ev-danger-bg: #fef2f2;
+  --ev-radius: 10px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background-color: var(--ev-bg);
+  color: var(--ev-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.ev-card {
+  background: var(--ev-surface);
+  border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius);
+  padding: 1.35rem;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.03);
+}
+
+.ev-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ev-btn-primary {
+  background: var(--ev-accent);
+  color: #ffffff;
+}
+
+.ev-btn-primary:hover {
+  background: var(--ev-accent-hover);
+}
+
+.ev-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ev-btn-ghost {
+  background: var(--ev-surface);
+  border-color: var(--ev-border);
+  color: var(--ev-text);
+}
+
+.ev-btn-ghost:hover {
+  background: #f9fafb;
+  border-color: #d1d5db;
+}
+
+.ev-btn-danger {
+  background: var(--ev-danger-bg);
+  border-color: #fecaca;
+  color: var(--ev-danger);
+}
+
+.ev-btn-danger:hover {
+  background: #fee2e2;
+}
+
+.ev-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ev-badge-ok {
+  background: var(--ev-success-bg);
+  color: var(--ev-success);
+}
+
+.ev-badge-warn {
+  background: var(--ev-warn-bg);
+  color: var(--ev-warn);
+}
+
+.ev-badge-neutral {
+  background: #f3f4f6;
+  color: var(--ev-muted);
+}
+
+.ev-input,
+.ev-select,
+.ev-textarea {
+  width: 100%;
+  padding: 0.58rem 0.75rem;
+  border: 1px solid var(--ev-border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ev-text);
+  background: var(--ev-surface);
+}
+
+.ev-input:focus,
+.ev-select:focus,
+.ev-textarea:focus {
+  outline: none;
+  border-color: var(--ev-accent);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+}

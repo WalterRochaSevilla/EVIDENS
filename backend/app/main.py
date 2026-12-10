@@ -1,0 +1,41 @@
+"""Punto de entrada FastAPI del backend EVIDENS."""
+
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.database import get_db
+
+app = FastAPI(
+    title=f"{settings.app_name} API",
+    version="0.1.0",
+    description="API de recopilación y organización de evidencias — Redes de Computadoras I (UCB).",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health", tags=["Sistema"])
+async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+    """Verifica el estado del servicio y la conectividad activa con PostgreSQL."""
+    try:
+        await db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Base de datos no disponible: {exc}",
+        ) from exc
+    return {
+        "status": "ok",
+        "app": settings.app_name,
+        "environment": settings.environment,
+        "database": "connected",
+    }
