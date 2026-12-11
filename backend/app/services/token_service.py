@@ -12,15 +12,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.exam_session import ExamSession
 from app.models.exam_token import ExamToken
 from app.repositories import session_repository, token_repository
+from app.schemas.evidence import StationAlertItem
 from app.schemas.session import (
     StationControlResponse,
     StationSummaryResponse,
     TokenValidateRequest,
     TokenValidateResponse,
 )
+from app.services import monitor_state, session_service
 
 _ALFABETO_TOKEN = string.ascii_uppercase + string.digits
 _MAPA_ACENTOS = str.maketrans("áéíóúüñÁÉÍÓÚÜÑ", "aeiouunAEIOUUN")
+_ERR_ESTACION_NO_ENCONTRADA = "Estación no encontrada."
+_ERR_TOKEN_NO_REGISTRADO = "Token no registrado."
 
 
 def _normalizar_texto(texto: str) -> str:
@@ -67,6 +71,10 @@ def _seleccionar_grupo_vlsm(
 
 def _token_a_resumen(tok: ExamToken) -> StationSummaryResponse:
     nombre = tok.student.name if tok.student else f"Estudiante #{tok.student_id}"
+    ev = tok.evidence
+    alertas_raw = monitor_state.get_alerts(tok.token)
+    alertas = [StationAlertItem(**a) for a in alertas_raw]
+    estado = monitor_state.resolve_station_status(tok.token, tok.enabled_at is not None, ev is not None)
     return StationSummaryResponse(
         token_id=tok.id,
         station_token=tok.token,
@@ -75,6 +83,11 @@ def _token_a_resumen(tok: ExamToken) -> StationSummaryResponse:
         vlsm_group=tok.vlsm_group,
         validated_at=tok.validated_at,
         enabled_at=tok.enabled_at,
+        status=estado,
+        alert_count=len(alertas),
+        alerts=alertas,
+        has_evidence=ev is not None,
+        evidence_id=ev.id if ev is not None else None,
     )
 
 
@@ -137,6 +150,7 @@ async def validate_student_token(
         vlsm_group=tok.vlsm_group,
         vlsm_content=str(grupo_obj.get("content", "")),
         duration_minutes=int(cfg.get("duration_minutes", 90)),
+        remaining_seconds=session_service.calcular_segundos_restantes(activa),
         enabled=tok.enabled_at is not None,
         blocked_domains=list(cfg.get("blocked_domains", [])),
         monitored_keywords=list(cfg.get("monitored_keywords", [])),
@@ -151,7 +165,7 @@ async def list_session_stations(db: AsyncSession, session_id: int) -> list[Stati
 async def enable_station(db: AsyncSession, token_id: int) -> StationSummaryResponse:
     tok = await token_repository.get_token_by_id(db, token_id)
     if tok is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Estación no encontrada.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
     tok.enabled_at = datetime.now(timezone.utc)
     await token_repository.save_token(db, tok)
     return _token_a_resumen(tok)
@@ -160,12 +174,46 @@ async def enable_station(db: AsyncSession, token_id: int) -> StationSummaryRespo
 async def get_station_control(db: AsyncSession, station_token: str) -> StationControlResponse:
     tok = await token_repository.get_token_by_code(db, station_token)
     if tok is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token no registrado.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_TOKEN_NO_REGISTRADO)
     cfg = (tok.session.config if tok.session else None) or {}
     duracion_seg = int(cfg.get("duration_minutes", 90)) * 60
-    accion = "FINALIZADO_POR_DOCENTE" if (tok.session and tok.session.ended_at) else ""
+    restantes = session_service.calcular_segundos_restantes(tok.session) if tok.session else duracion_seg
+    accion_local, delta_seg = monitor_state.consume_control_for_station(tok.token)
+    accion = accion_local or ("FINALIZADO_POR_DOCENTE" if (tok.session and tok.session.ended_at) else "")
     return StationControlResponse(
         habilitado=tok.enabled_at is not None,
-        duracion_segundos=duracion_seg,
+        duracion_segundos=restantes,
+        remaining_seconds=restantes,
         accion=accion,
+        delta_segundos=delta_seg,
     )
+
+
+async def register_station_alert(
+    db: AsyncSession, station_token: str, alert: StationAlertItem
+) -> dict[str, str]:
+    tok = await token_repository.get_token_by_code(db, station_token)
+    if tok is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_TOKEN_NO_REGISTRADO)
+    monitor_state.record_alert(tok.token, alert.model_dump())
+    return {"status": "ok"}
+
+
+async def send_station_action(
+    db: AsyncSession, token_id: int, action: str
+) -> StationSummaryResponse:
+    tok = await token_repository.get_token_by_id(db, token_id)
+    if tok is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
+    monitor_state.queue_station_action(tok.token, action)
+    return _token_a_resumen(tok)
+
+
+async def adjust_station_time(
+    db: AsyncSession, token_id: int, delta_minutes: int
+) -> StationSummaryResponse:
+    tok = await token_repository.get_token_by_id(db, token_id)
+    if tok is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
+    monitor_state.queue_time_delta([tok.token], delta_minutes * 60)
+    return _token_a_resumen(tok)

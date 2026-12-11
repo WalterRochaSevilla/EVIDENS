@@ -36,6 +36,7 @@ agent/dist/
 agent/build/
 agent/*.spec
 agent/__pycache__/
+backend/storage/
 
 # ── IDEs ──────────────────────────────────────────────
 .vscode/

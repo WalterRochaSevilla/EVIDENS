@@ -20,15 +20,16 @@ def limpiar_nombre_carpeta(texto: str) -> str:
     return re.sub(r"\s+", "_", limpio) or "Estudiante"
 
 
-def calcular_rutas_estudiante(nombre: str) -> tuple[Path, Path]:
+def calcular_rutas_estudiante(nombre: str, sesion: str = "") -> tuple[Path, Path]:
     base = obtener_directorio_base_evidencias()
-    carpeta = base / limpiar_nombre_carpeta(nombre)
+    raiz = base / limpiar_nombre_carpeta(sesion) if sesion.strip() else base
+    carpeta = raiz / limpiar_nombre_carpeta(nombre)
     return carpeta, carpeta / "trabajo"
 
 
-def preparar_carpetas_estudiante(nombre: str) -> tuple[Path, Path, Path | None]:
-    """Crea carpeta del estudiante, trabajo/ y copia plantilla_vacia.pkt con su nombre si existe."""
-    carpeta, carpeta_trabajo = calcular_rutas_estudiante(nombre)
+def preparar_carpetas_estudiante(nombre: str, sesion: str = "") -> tuple[Path, Path, Path | None]:
+    """Crea carpeta del estudiante (organizada por sesión), trabajo/ y copia plantilla_vacia.pkt."""
+    carpeta, carpeta_trabajo = calcular_rutas_estudiante(nombre, sesion)
     (carpeta / "clips").mkdir(parents=True, exist_ok=True)
     carpeta_trabajo.mkdir(parents=True, exist_ok=True)
 

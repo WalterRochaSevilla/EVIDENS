@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.evidence import StationAlertItem
+
 ExamTypeLiteral = Literal["parcial", "parcial_1", "parcial_2", "recuperatorio", "final"]
 
 
@@ -32,6 +34,7 @@ class ExamSessionResponse(BaseModel):
     type: str
     general_token: str
     duration_minutes: int
+    remaining_seconds: int = 0
     started_at: datetime | None
     ended_at: datetime | None
     vlsm_groups: list[VlsmGroupSchema]
@@ -57,6 +60,7 @@ class TokenValidateResponse(BaseModel):
     vlsm_group: str
     vlsm_content: str
     duration_minutes: int
+    remaining_seconds: int = 0
     enabled: bool
     blocked_domains: list[str] = Field(default_factory=list)
     monitored_keywords: list[str] = Field(default_factory=list)
@@ -70,10 +74,16 @@ class StationSummaryResponse(BaseModel):
     vlsm_group: str
     validated_at: datetime | None
     enabled_at: datetime | None
+    status: str = "waiting_vlsm"
+    alert_count: int = 0
+    alerts: list[StationAlertItem] = Field(default_factory=list)
+    has_evidence: bool = False
+    evidence_id: int | None = None
 
 
 class StationControlResponse(BaseModel):
     habilitado: bool
     duracion_segundos: int
+    remaining_seconds: int = 0
     accion: str = ""
     delta_segundos: int = 0

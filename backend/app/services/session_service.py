@@ -1,18 +1,28 @@
 """Lógica de negocio del ciclo de vida de sesiones de examen (una sesión activa a la vez)."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exam_session import ExamSession
-from app.repositories import session_repository
+from app.repositories import session_repository, token_repository
 from app.schemas.session import (
     ExamSessionCreate,
     ExamSessionResponse,
     VlsmGroupSchema,
 )
+from app.services import monitor_state
+
+
+def calcular_segundos_restantes(session: ExamSession) -> int:
+    if session.ended_at is not None or session.started_at is None:
+        return 0
+    cfg = session.config or {}
+    duracion = int(cfg.get("duration_minutes", 90))
+    fin = session.started_at + timedelta(minutes=duracion)
+    return max(0, int((fin - datetime.now(timezone.utc)).total_seconds()))
 
 
 def _session_a_schema(session: ExamSession) -> ExamSessionResponse:
@@ -25,6 +35,7 @@ def _session_a_schema(session: ExamSession) -> ExamSessionResponse:
         type=session.type,
         general_token=str(cfg.get("general_token", "")),
         duration_minutes=int(cfg.get("duration_minutes", 90)),
+        remaining_seconds=calcular_segundos_restantes(session),
         started_at=session.started_at,
         ended_at=session.ended_at,
         vlsm_groups=grupos,
@@ -81,3 +92,19 @@ async def finish_session(db: AsyncSession, session_id: int) -> ExamSessionRespon
 async def list_finished_sessions(db: AsyncSession) -> list[ExamSessionResponse]:
     sesiones = await session_repository.list_finished_sessions(db)
     return [_session_a_schema(s) for s in sesiones]
+
+
+async def adjust_session_time(
+    db: AsyncSession, session_id: int, delta_minutes: int
+) -> ExamSessionResponse:
+    session = await session_repository.get_session_by_id(db, session_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+    cfg = dict(session.config or {})
+    nueva_duracion = max(10, min(300, int(cfg.get("duration_minutes", 90)) + delta_minutes))
+    cfg["duration_minutes"] = nueva_duracion
+    session.config = cfg
+    guardada = await session_repository.save_session(db, session)
+    tokens = await token_repository.list_tokens_by_session(db, session_id)
+    monitor_state.queue_time_delta([t.token for t in tokens], delta_minutes * 60)
+    return _session_a_schema(guardada)

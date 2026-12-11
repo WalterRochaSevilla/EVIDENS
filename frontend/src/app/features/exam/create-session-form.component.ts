@@ -157,13 +157,20 @@ export class CreateSessionFormComponent {
       return;
     }
     this.errorMsg.set(null);
+    let gruposFinales = this.vlsmGroups();
+    const totalAsignados = gruposFinales.reduce((acc, g) => acc + g.students.length, 0);
+    if (this.detectedStudents().length > 0 && totalAsignados !== this.detectedStudents().length) {
+      gruposFinales = assignStudentsRandomly(gruposFinales, this.rawStudents());
+      this.vlsmGroups.set(gruposFinales);
+    }
+
     const { blocked_domains, monitored_keywords } = extractBlockedPayload(this.blockedRules());
     this.sessionService.createSession({
       name: this.computedSessionName(),
       type: this.type(),
       general_token: this.generalToken(),
       duration_minutes: this.totalDurationMinutes(),
-      vlsm_groups: this.vlsmGroups(),
+      vlsm_groups: gruposFinales,
       instructions_file_name: this.instructionsFile()?.name ?? null,
       topology_file_name: this.topologyFile()?.name ?? null,
       blocked_domains,

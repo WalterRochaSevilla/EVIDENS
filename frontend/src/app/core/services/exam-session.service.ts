@@ -3,7 +3,13 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { catchError, of } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
-import { ActiveExamSession, ExamType, StationSummary, VlsmGroup } from '../models/system.model';
+import {
+  ActiveExamSession,
+  ExamType,
+  SessionEvidenceGroup,
+  StationSummary,
+  VlsmGroup,
+} from '../models/system.model';
 
 export interface CreateSessionPayload {
   name: string;
@@ -21,26 +27,46 @@ export interface CreateSessionPayload {
 export class ExamSessionService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/api/v1/sessions`;
+  private readonly evidenceUrl = `${environment.apiUrl}/api/v1/evidence`;
 
   private readonly activeSessionSignal = signal<ActiveExamSession | null>(null);
   private readonly finishedSessionsSignal = signal<ActiveExamSession[]>([]);
   private readonly stationsSignal = signal<StationSummary[]>([]);
+  private readonly evidenceGroupsSignal = signal<SessionEvidenceGroup[]>([]);
   private readonly errorSignal = signal<string | null>(null);
   private readonly busySignal = signal<boolean>(false);
+  private readonly remainingSecondsSignal = signal<number>(0);
+  private sessionEndsAtMs = 0;
 
   readonly activeSession = this.activeSessionSignal.asReadonly();
   readonly finishedSessions = this.finishedSessionsSignal.asReadonly();
   readonly stations = this.stationsSignal.asReadonly();
+  readonly evidenceGroups = this.evidenceGroupsSignal.asReadonly();
   readonly error = this.errorSignal.asReadonly();
   readonly busy = this.busySignal.asReadonly();
+  readonly remainingSeconds = this.remainingSecondsSignal.asReadonly();
+  readonly formattedCountdown = computed(() => {
+    const total = Math.max(0, this.remainingSecondsSignal());
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  });
   readonly hasActiveSession = computed(() => this.activeSessionSignal() !== null);
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      setInterval(() => this.tickCountdown(), 1000);
+    }
+  }
 
   loadActiveSession(): void {
     this.http
       .get<ActiveExamSession | null>(`${this.baseUrl}/active`)
       .pipe(catchError(() => of(null)))
       .subscribe((session) => {
-        this.activeSessionSignal.set(session);
+        this.setActiveSession(session);
         if (session) {
           this.loadStations(session.id);
         } else {
@@ -54,6 +80,17 @@ export class ExamSessionService {
       .get<ActiveExamSession[]>(`${this.baseUrl}/finished`)
       .pipe(catchError(() => of([])))
       .subscribe((list) => this.finishedSessionsSignal.set(list));
+  }
+
+  loadEvidences(): void {
+    this.http
+      .get<SessionEvidenceGroup[]>(this.evidenceUrl)
+      .pipe(catchError(() => of([])))
+      .subscribe((groups) => this.evidenceGroupsSignal.set(groups));
+  }
+
+  getDownloadUrl(evidenceId: number, kind: 'zip' | 'pkt'): string {
+    return `${this.evidenceUrl}/${evidenceId}/download/${kind}`;
   }
 
   createSession(payload: CreateSessionPayload): void {
@@ -71,7 +108,7 @@ export class ExamSessionService {
       )
       .subscribe((created) => {
         if (created) {
-          this.activeSessionSignal.set(created);
+          this.setActiveSession(created);
           this.stationsSignal.set([]);
         }
         this.busySignal.set(false);
@@ -80,9 +117,7 @@ export class ExamSessionService {
 
   finishActiveSession(): void {
     const current = this.activeSessionSignal();
-    if (!current) {
-      return;
-    }
+    if (!current) return;
     this.busySignal.set(true);
     this.http
       .post<ActiveExamSession>(`${this.baseUrl}/${current.id}/finish`, {})
@@ -90,10 +125,22 @@ export class ExamSessionService {
       .subscribe((finished) => {
         if (finished) {
           this.finishedSessionsSignal.update((list) => [finished, ...list]);
-          this.activeSessionSignal.set(null);
+          this.setActiveSession(null);
           this.stationsSignal.set([]);
         }
         this.busySignal.set(false);
+      });
+  }
+
+  adjustSessionTime(sessionId: number, deltaMinutes: number): void {
+    if (!deltaMinutes) return;
+    this.http
+      .post<ActiveExamSession>(`${this.baseUrl}/${sessionId}/adjust-time`, {
+        delta_minutes: deltaMinutes,
+      })
+      .pipe(catchError(() => of(null)))
+      .subscribe((updated) => {
+        if (updated) this.setActiveSession(updated);
       });
   }
 
@@ -105,8 +152,48 @@ export class ExamSessionService {
   }
 
   enableStation(tokenId: number): void {
+    this.postStationUpdate(`${this.baseUrl}/stations/${tokenId}/enable`, {});
+  }
+
+  finishStation(tokenId: number): void {
+    this.postStationUpdate(`${this.baseUrl}/stations/${tokenId}/finish`, {});
+  }
+
+  annulStation(tokenId: number): void {
+    this.postStationUpdate(`${this.baseUrl}/stations/${tokenId}/annul`, {});
+  }
+
+  adjustStationTime(tokenId: number, deltaMinutes: number): void {
+    if (!deltaMinutes) return;
+    this.postStationUpdate(`${this.baseUrl}/stations/${tokenId}/adjust-time`, {
+      delta_minutes: deltaMinutes,
+    });
+  }
+
+  private setActiveSession(session: ActiveExamSession | null): void {
+    this.activeSessionSignal.set(session);
+    if (!session) {
+      this.sessionEndsAtMs = 0;
+      this.remainingSecondsSignal.set(0);
+      return;
+    }
+    const remSec =
+      typeof session.remaining_seconds === 'number'
+        ? session.remaining_seconds
+        : session.duration_minutes * 60;
+    this.sessionEndsAtMs = Date.now() + Math.max(0, remSec) * 1000;
+    this.remainingSecondsSignal.set(Math.max(0, remSec));
+  }
+
+  private tickCountdown(): void {
+    if (!this.activeSessionSignal() || this.sessionEndsAtMs <= 0) return;
+    const left = Math.max(0, Math.round((this.sessionEndsAtMs - Date.now()) / 1000));
+    this.remainingSecondsSignal.set(left);
+  }
+
+  private postStationUpdate(url: string, body: Record<string, unknown>): void {
     this.http
-      .post<StationSummary>(`${this.baseUrl}/stations/${tokenId}/enable`, {})
+      .post<StationSummary>(url, body)
       .pipe(catchError(() => of(null)))
       .subscribe((updated) => {
         if (updated) {

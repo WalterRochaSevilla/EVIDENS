@@ -89,3 +89,26 @@ def test_consultar_orden_servidor_habilitacion(monkeypatch) -> None:
     )
     orden = cliente_api.consultar_orden_servidor("ABC1234567", "AA:BB")
     assert orden is not None and orden["habilitado"] is True
+
+
+def test_subir_evidencia_multipart_construye_y_envia(tmp_path, monkeypatch) -> None:
+    ruta_json = tmp_path / "desarrollo_examen.json"
+    ruta_zip = tmp_path / "entrega.zip"
+    ruta_json.write_text('{"dispositivos":{"Router0":["enable"]}}', encoding="utf-8")
+    ruta_zip.write_bytes(b"PK_ZIP_BYTES")
+
+    capturado: dict[str, Any] = {}
+
+    def _fake_open(req, timeout=20.0):
+        capturado["url"] = req.full_url
+        capturado["ct"] = req.get_header("Content-type")
+        capturado["body"] = req.data
+        return _FakeResponse(200, {"id": 1})
+
+    monkeypatch.setattr(cliente_api.urllib.request, "urlopen", _fake_open)
+    ok, msg = cliente_api.subir_evidencia_multipart("ABC1234567", ruta_json, ruta_zip)
+    assert ok is True
+    assert "verificada" in msg
+    assert "/api/v1/evidence/upload/ABC1234567" in capturado["url"]
+    assert "multipart/form-data" in capturado["ct"]
+    assert b"PK_ZIP_BYTES" in capturado["body"]

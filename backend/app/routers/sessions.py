@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.schemas.evidence import TimeAdjustRequest
 from app.schemas.session import (
     ExamSessionCreate,
     ExamSessionResponse,
@@ -54,3 +55,31 @@ async def enable_student_station(
     token_id: int, db: AsyncSession = Depends(get_db)
 ) -> StationSummaryResponse:
     return await token_service.enable_station(db, token_id)
+
+
+@router.post("/{session_id}/adjust-time", response_model=ExamSessionResponse)
+async def adjust_exam_session_time(
+    session_id: int, payload: TimeAdjustRequest, db: AsyncSession = Depends(get_db)
+) -> ExamSessionResponse:
+    return await session_service.adjust_session_time(db, session_id, payload.delta_minutes)
+
+
+@router.post("/stations/{token_id}/adjust-time", response_model=StationSummaryResponse)
+async def adjust_student_station_time(
+    token_id: int, payload: TimeAdjustRequest, db: AsyncSession = Depends(get_db)
+) -> StationSummaryResponse:
+    return await token_service.adjust_station_time(db, token_id, payload.delta_minutes)
+
+
+@router.post("/stations/{token_id}/finish", response_model=StationSummaryResponse)
+async def finish_student_station(
+    token_id: int, db: AsyncSession = Depends(get_db)
+) -> StationSummaryResponse:
+    return await token_service.send_station_action(db, token_id, "FINALIZADO_POR_DOCENTE")
+
+
+@router.post("/stations/{token_id}/annul", response_model=StationSummaryResponse)
+async def annul_student_station(
+    token_id: int, db: AsyncSession = Depends(get_db)
+) -> StationSummaryResponse:
+    return await token_service.send_station_action(db, token_id, "ANULADO_POR_DOCENTE")

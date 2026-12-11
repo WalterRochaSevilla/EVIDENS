@@ -1,4 +1,5 @@
 export type ExamType = 'parcial' | 'recuperatorio' | 'final';
+export type StationStatus = 'waiting_vlsm' | 'active' | 'finished' | 'annulled';
 
 export interface HealthResponse {
   status: string;
@@ -24,6 +25,7 @@ export interface ActiveExamSession {
   type: ExamType;
   general_token: string;
   duration_minutes: number;
+  remaining_seconds?: number;
   started_at: string | null;
   ended_at: string | null;
   vlsm_groups: VlsmGroup[];
@@ -34,6 +36,14 @@ export interface ActiveExamSession {
   monitored_keywords?: string[];
 }
 
+export interface StationAlertItem {
+  hora: string;
+  motivo: string;
+  ventana: string;
+  proceso: string;
+  clip: string;
+}
+
 export interface StationSummary {
   token_id: number;
   station_token: string;
@@ -42,6 +52,40 @@ export interface StationSummary {
   vlsm_group: string;
   validated_at: string | null;
   enabled_at: string | null;
+  status?: StationStatus;
+  alert_count?: number;
+  alerts?: StationAlertItem[];
+  has_evidence?: boolean;
+  evidence_id?: number | null;
+}
+
+export interface EvidenceItem {
+  id: number;
+  token_id: number;
+  session_id: number;
+  session_name: string;
+  student_name: string;
+  vlsm_group: string;
+  station_mac: string | null;
+  uploaded_at: string;
+  estado_sesion: string;
+  sha256: string;
+  total_commands: number;
+  total_alerts: number;
+  devices_count: number;
+  has_zip: boolean;
+  has_pkt: boolean;
+  keylog: Record<string, unknown>;
+  clips: Record<string, unknown>[];
+}
+
+export interface SessionEvidenceGroup {
+  session_id: number;
+  session_name: string;
+  is_active: boolean;
+  started_at: string | null;
+  ended_at: string | null;
+  evidences: EvidenceItem[];
 }
 
 export interface NavItem {

@@ -1,9 +1,11 @@
-"""Cliente HTTP ligero del agente portable para validar token y consultar control remoto."""
+"""Cliente HTTP del agente portable: token, alertas en vivo, control remoto y subida Multipart."""
 
 import json
 import threading
 import urllib.error
 import urllib.request
+import uuid
+from pathlib import Path
 from typing import Any, Callable
 
 from core.configuracion import DEFAULT_SERVER_URL
@@ -29,7 +31,7 @@ def validar_token_en_servidor(
         url, data=cuerpo, headers={"Content-Type": "application/json"}, method="POST"
     )
     try:
-        with urllib.request.urlopen(req, timeout=4.0) as resp:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8")), ""
     except urllib.error.HTTPError as exc:
@@ -37,6 +39,18 @@ def validar_token_en_servidor(
     except Exception:
         return None, f"No se pudo conectar con el servidor EVIDENS ({DEFAULT_SERVER_URL})."
     return None, "Respuesta inesperada del servidor."
+
+
+def validar_token_asincrono(
+    nombre: str, token: str, mac: str,
+    on_result: Callable[[dict[str, Any] | None, str], None],
+) -> None:
+    """Valida el token en segundo plano para mantener la interfaz de Tkinter fluida."""
+    def _worker() -> None:
+        datos, error = validar_token_en_servidor(nombre, token, mac)
+        on_result(datos, error)
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def consultar_orden_servidor(token: str, mac: str) -> dict[str, Any] | None:
@@ -58,7 +72,81 @@ def consultar_orden_asincrona(
     token: str, mac: str, on_result: Callable[[dict[str, Any] | None], None]
 ) -> None:
     """Ejecuta la consulta de control remoto en un hilo daemon sin congelar Tkinter."""
+    threading.Thread(
+        target=lambda: on_result(consultar_orden_servidor(token, mac)), daemon=True
+    ).start()
+
+
+def enviar_alerta_asincrona(token: str, alerta: dict[str, Any]) -> None:
+    """Envía en tiempo real una alerta registrada hacia el Monitor Docente."""
+    if not token:
+        return
+    url = f"{DEFAULT_SERVER_URL.rstrip('/')}/api/v1/tokens/alerts/{token}"
+    payload = {
+        "hora": str(alerta.get("hora", "")),
+        "motivo": str(alerta.get("termino_detectado", "ALERTA")),
+        "ventana": str(alerta.get("ventana", ""))[:200],
+        "proceso": str(alerta.get("proceso", ""))[:80],
+        "clip": str(alerta.get("clip_evidencia", "")),
+    }
+
     def _worker() -> None:
-        on_result(consultar_orden_servidor(token, mac))
+        try:
+            data = json.dumps(payload).encode("utf-8")
+            req = urllib.request.Request(
+                url, data=data, headers={"Content-Type": "application/json"}, method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=4.0):
+                pass
+        except Exception:
+            pass
 
     threading.Thread(target=_worker, daemon=True).start()
+
+
+def _construir_multipart(
+    campos: dict[str, str], archivos: list[tuple[str, str, bytes]]
+) -> tuple[bytes, str]:
+    boundary = f"----EvidensBoundary{uuid.uuid4().hex}"
+    partes: list[bytes] = []
+    for nombre, valor in campos.items():
+        partes.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{nombre}\"\r\n\r\n{valor}\r\n".encode("utf-8")
+        )
+    for campo, filename, contenido in archivos:
+        cab = (
+            f"--{boundary}\r\n"
+            f"Content-Disposition: form-data; name=\"{campo}\"; filename=\"{filename}\"\r\n"
+            f"Content-Type: application/octet-stream\r\n\r\n"
+        ).encode("utf-8")
+        partes.append(cab + contenido + b"\r\n")
+    partes.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(partes), f"multipart/form-data; boundary={boundary}"
+
+
+def subir_evidencia_multipart(
+    token: str, ruta_json: Path, ruta_zip: Path | None = None, ruta_pkt: Path | None = None
+) -> tuple[bool, str]:
+    """Sube inmediatamente el paquete consolidado (JSON + ZIP + PKT) al servidor EVIDENS."""
+    if not token or not ruta_json.exists():
+        return False, "Sin datos locales para sincronizar."
+    url = f"{DEFAULT_SERVER_URL.rstrip('/')}/api/v1/evidence/upload/{token}"
+    archivos: list[tuple[str, str, bytes]] = []
+    if ruta_zip and ruta_zip.exists():
+        archivos.append(("zip_file", ruta_zip.name, ruta_zip.read_bytes()))
+    if ruta_pkt and ruta_pkt.exists():
+        archivos.append(("pkt_file", ruta_pkt.name, ruta_pkt.read_bytes()))
+
+    body, content_type = _construir_multipart(
+        {"desarrollo_json": ruta_json.read_text(encoding="utf-8")}, archivos
+    )
+    req = urllib.request.Request(
+        url, data=body, headers={"Content-Type": content_type}, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            if resp.status == 200:
+                return True, "Evidencia subida y verificada en el servidor EVIDENS."
+    except Exception as exc:
+        return False, f"Guardado local OK (pendiente de subida: {exc})."
+    return False, "Guardado local OK (respuesta inesperada del servidor)."

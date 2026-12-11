@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.routers import sessions, tokens
+from app.routers import evidence, sessions, tokens
 
 app = FastAPI(
     title=f"{settings.app_name} API",
@@ -25,6 +25,7 @@ app.add_middleware(
 
 app.include_router(sessions.router)
 app.include_router(tokens.router)
+app.include_router(evidence.router)
 
 
 @app.get("/health", tags=["Sistema"])

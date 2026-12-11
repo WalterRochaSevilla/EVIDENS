@@ -66,6 +66,11 @@ def _buscar_ventanas_packet_tracer() -> list[tuple[int, str]]:
     return resultados
 
 
+def packet_tracer_esta_abierto() -> bool:
+    """Retorna True si existe al menos una ventana visible de Cisco Packet Tracer."""
+    return bool(_buscar_ventanas_packet_tracer())
+
+
 def _enviar_ctrl_s() -> None:
     user32 = ctypes.windll.user32
     user32.keybd_event(_VK_CONTROL, 0, 0, 0)

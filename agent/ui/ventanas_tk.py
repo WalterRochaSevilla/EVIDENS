@@ -46,6 +46,7 @@ class InterfazFases(tk.Tk):
         self._lbl_timer: tk.Label | None = None
         self._lbl_alertas: tk.Label | None = None
         self._lbl_clips: tk.Label | None = None
+        self._btn_validar: tk.Button | None = None
         self._flotante: TemporizadorFlotante | None = None
         self._construir_encabezado()
         self.contenedor = tk.Frame(self, bg=_BLANCO, bd=1, relief="solid")
@@ -66,6 +67,10 @@ class InterfazFases(tk.Tk):
 
     def ajustar_tiempo(self, delta: int) -> None:
         self._hora_fin += delta
+        self._refrescar_etiquetas_tiempo()
+
+    def sincronizar_hora_fin(self, nueva_hora_fin: float) -> None:
+        self._hora_fin = float(nueva_hora_fin)
         self._refrescar_etiquetas_tiempo()
 
     def _construir_encabezado(self) -> None:
@@ -102,10 +107,17 @@ class InterfazFases(tk.Tk):
         def _enviar() -> None:
             nombre, token = entrada_nombre.get().strip(), entrada_token.get().strip()
             if not nombre or not token:
-                messagebox.showwarning("Atención", "Complete su nombre y el código de acceso."); return
+                messagebox.showwarning("Atención", "Complete sus apellidos, nombres y el código de acceso."); return
+            if self._btn_validar is not None:
+                self._btn_validar.configure(state="disabled", text="Validando...")
             al_validar(nombre, token)
 
-        tk.Button(self.contenedor, text="Validar y Continuar", bg=_AZUL_BTN, fg=_BLANCO, font=(_FUENTE_UI, 10, "bold"), relief="flat", padx=16, pady=7, command=_enviar).pack(pady=22)
+        self._btn_validar = tk.Button(self.contenedor, text="Validar y Continuar", bg=_AZUL_BTN, fg=_BLANCO, font=(_FUENTE_UI, 10, "bold"), relief="flat", padx=16, pady=7, command=_enviar)
+        self._btn_validar.pack(pady=22)
+
+    def restaurar_boton_validacion(self) -> None:
+        if self._btn_validar is not None and self._btn_validar.winfo_exists():
+            self._btn_validar.configure(state="normal", text="Validar y Continuar")
 
     def mostrar_fase_vlsm(self, datos_vlsm: dict[str, Any], al_habilitar: Callable[[], None]) -> None:
         self._limpiar_contenedor()

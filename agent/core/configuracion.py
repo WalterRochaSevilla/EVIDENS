@@ -20,6 +20,7 @@ DEFAULT_WS_URL: str = os.getenv("EVIDENS_WS_URL", "ws://localhost:8000")
 CHECKPOINT_INTERVAL_SEC: int = 3
 SERVER_POLL_INTERVAL_SEC: int = 5
 BUFFER_VIDEO_SECONDS: int = 20
+INACTIVITY_ALERT_SECONDS: int = 600
 
 SYSTEM_ROOT: Path = Path(os.getenv("SystemRoot", "C:\\Windows"))
 HOSTS_FILE_PATH: Path = SYSTEM_ROOT / "System32" / "drivers" / "etc" / "hosts"
