@@ -22,6 +22,8 @@ class ExamSessionCreate(BaseModel):
     vlsm_groups: list[VlsmGroupSchema] = Field(..., min_length=1)
     instructions_file_name: str | None = None
     topology_file_name: str | None = None
+    blocked_domains: list[str] = Field(default_factory=list)
+    monitored_keywords: list[str] = Field(default_factory=list)
 
 
 class ExamSessionResponse(BaseModel):
@@ -36,6 +38,8 @@ class ExamSessionResponse(BaseModel):
     instructions_file_name: str | None
     topology_file_name: str | None
     uses_default_topology: bool
+    blocked_domains: list[str] = Field(default_factory=list)
+    monitored_keywords: list[str] = Field(default_factory=list)
 
 
 class TokenValidateRequest(BaseModel):
@@ -54,6 +58,8 @@ class TokenValidateResponse(BaseModel):
     vlsm_content: str
     duration_minutes: int
     enabled: bool
+    blocked_domains: list[str] = Field(default_factory=list)
+    monitored_keywords: list[str] = Field(default_factory=list)
 
 
 class StationSummaryResponse(BaseModel):

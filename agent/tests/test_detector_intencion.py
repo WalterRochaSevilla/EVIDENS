@@ -48,6 +48,12 @@ def test_privacidad_login_origen_copia_y_alertas_entorno() -> None:
 
     assert evaluar_alerta_entorno("Sin título: Bloc de notas", "notepad.exe") == "BLOC DE NOTAS"
     assert evaluar_alerta_entorno("titulacion - Antigravity IDE", "antigravity ide.exe") == "ANTIGRAVITY"
+    assert evaluar_alerta_entorno("Mi unidad - Google Drive - Chrome", "chrome.exe") == "GOOGLE DRIVE"
+    assert evaluar_alerta_entorno("MEGA - Descarga - Brave", "brave.exe") == "MEGA.NZ" or evaluar_alerta_entorno("mega.nz - Brave", "brave.exe") == "MEGA.NZ"
+    assert evaluar_alerta_entorno("MediaFire - Brave", "brave.exe") == "MEDIAFIRE"
+    assert evaluar_alerta_entorno("Facebook - Brave", "brave.exe") == "FACEBOOK"
+    assert evaluar_alerta_entorno("Instagram - Chrome", "chrome.exe") == "INSTAGRAM"
+    assert evaluar_alerta_entorno("Qwen Chat - Brave", "brave.exe", extras=("qwen",)) == "QWEN"
     assert evaluar_alerta_entorno("Ventana", "taskmgr.exe") == "TASKMGR"
 
 

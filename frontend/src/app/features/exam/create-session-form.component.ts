@@ -1,6 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
+import {
+  BlockedRuleItem,
+  DEFAULT_BLOCKED_CATALOG,
+  extractBlockedPayload,
+} from '../../core/data/blocked-catalog';
 import { ExamType, VlsmGroup } from '../../core/models/system.model';
 import { ExamSessionService } from '../../core/services/exam-session.service';
 import {
@@ -13,10 +18,13 @@ import {
 } from '../../core/services/vlsm-parser';
 import { FileDropzoneComponent } from '../../shared/components/file-dropzone.component';
 import { FilePreviewModalComponent } from '../../shared/components/file-preview-modal.component';
+import { DomainBlockerPanelComponent } from './domain-blocker-panel.component';
+
+const CUSTOM_RULES_KEY = 'evidens_custom_blocked_rules';
 
 @Component({
   selector: 'app-create-session-form',
-  imports: [FormsModule, FileDropzoneComponent, FilePreviewModalComponent],
+  imports: [FormsModule, FileDropzoneComponent, FilePreviewModalComponent, DomainBlockerPanelComponent],
   templateUrl: './create-session-form.component.html',
   styleUrl: './create-session-form.component.css',
 })
@@ -36,6 +44,7 @@ export class CreateSessionFormComponent {
 
   protected readonly vlsmFile = signal<File | null>(null);
   protected readonly vlsmGroups = signal<VlsmGroup[]>([]);
+  protected readonly blockedRules = signal<BlockedRuleItem[]>(this.loadInitialRules());
 
   protected readonly studentInputMode = signal<'text' | 'file'>('text');
   protected readonly studentsFile = signal<File | null>(null);
@@ -70,6 +79,16 @@ export class CreateSessionFormComponent {
 
   protected regenerateToken(): void {
     this.generalToken.set(generateGeneralToken());
+  }
+
+  protected onRulesChange(updated: BlockedRuleItem[]): void {
+    this.blockedRules.set(updated);
+    try {
+      const customOnly = updated.filter((r) => r.custom);
+      localStorage.setItem(CUSTOM_RULES_KEY, JSON.stringify(customOnly));
+    } catch {
+      // Ignorar si almacenamiento local no está disponible
+    }
   }
 
   protected onVlsmFileChange(file: File | null): void {
@@ -138,6 +157,7 @@ export class CreateSessionFormComponent {
       return;
     }
     this.errorMsg.set(null);
+    const { blocked_domains, monitored_keywords } = extractBlockedPayload(this.blockedRules());
     this.sessionService.createSession({
       name: this.computedSessionName(),
       type: this.type(),
@@ -146,7 +166,21 @@ export class CreateSessionFormComponent {
       vlsm_groups: this.vlsmGroups(),
       instructions_file_name: this.instructionsFile()?.name ?? null,
       topology_file_name: this.topologyFile()?.name ?? null,
+      blocked_domains,
+      monitored_keywords,
     });
+  }
+
+  private loadInitialRules(): BlockedRuleItem[] {
+    const defaults = DEFAULT_BLOCKED_CATALOG.map((item) => ({ ...item }));
+    try {
+      const raw = localStorage.getItem(CUSTOM_RULES_KEY);
+      if (!raw) return defaults;
+      const custom = JSON.parse(raw) as BlockedRuleItem[];
+      return Array.isArray(custom) ? [...custom, ...defaults] : defaults;
+    } catch {
+      return defaults;
+    }
   }
 
   private suggestAcademicPeriod(): string {

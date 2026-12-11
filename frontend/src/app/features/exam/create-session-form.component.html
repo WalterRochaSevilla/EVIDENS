@@ -184,6 +184,19 @@
         </div>
       }
     </section>
+
+    <section class="ev-card">
+      <div class="section-head">
+        <h2>Bloqueos y monitoreo de aplicaciones</h2>
+      </div>
+      <p class="hint mb-sm">
+        Se bloquean en red local y generan alerta con captura de video si el estudiante intenta abrirlos. Puede desmarcar o agregar nuevos dominios y aplicaciones.
+      </p>
+      <app-domain-blocker-panel
+        [rules]="blockedRules()"
+        (rulesChange)="onRulesChange($event)"
+      />
+    </section>
   </div>
 
   <aside class="side-col">

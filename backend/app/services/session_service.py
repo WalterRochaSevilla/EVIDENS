@@ -31,6 +31,8 @@ def _session_a_schema(session: ExamSession) -> ExamSessionResponse:
         instructions_file_name=cfg.get("instructions_file_name"),
         topology_file_name=topo,
         uses_default_topology=(topo is None),
+        blocked_domains=list(cfg.get("blocked_domains", [])),
+        monitored_keywords=list(cfg.get("monitored_keywords", [])),
     )
 
 
@@ -49,6 +51,8 @@ async def create_session(db: AsyncSession, payload: ExamSessionCreate) -> ExamSe
         "vlsm_groups": [g.model_dump() for g in payload.vlsm_groups],
         "instructions_file_name": payload.instructions_file_name,
         "topology_file_name": payload.topology_file_name,
+        "blocked_domains": payload.blocked_domains,
+        "monitored_keywords": payload.monitored_keywords,
     }
     nueva = ExamSession(
         type=payload.type,

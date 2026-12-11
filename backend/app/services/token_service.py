@@ -127,6 +127,8 @@ async def validate_student_token(
         vlsm_content=str(grupo_obj.get("content", "")),
         duration_minutes=int(cfg.get("duration_minutes", 90)),
         enabled=tok.enabled_at is not None,
+        blocked_domains=list(cfg.get("blocked_domains", [])),
+        monitored_keywords=list(cfg.get("monitored_keywords", [])),
     )
 
 

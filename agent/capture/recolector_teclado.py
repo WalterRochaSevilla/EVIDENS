@@ -64,18 +64,16 @@ def es_origen_copia_permitido(proceso_origen: str) -> bool:
     return not proc or any(p in proc for p in PROCESOS_ORIGEN_COPIA_PERMITIDOS)
 
 
-def evaluar_alerta_entorno(titulo: str, proceso: str) -> str | None:
-    """Evalúa IA conocida, procesos prohibidos o búsquedas de redes/Modo IA en navegador."""
-    titulo_min = (titulo or "").lower()
-    for palabra in PALABRAS_ALERTA_VENTANA:
-        if palabra in titulo_min:
-            return palabra.upper()
-
-    proc_min = (proceso or "").lower()
+def evaluar_alerta_entorno(titulo: str, proceso: str, extras: tuple[str, ...] = ()) -> str | None:
+    """Evalúa IA conocida, nube/redes, procesos prohibidos o términos extra del docente."""
+    titulo_min, proc_min = (titulo or "").lower(), (proceso or "").lower()
+    for palabra in PALABRAS_ALERTA_VENTANA + extras:
+        clave = palabra.strip().lower()
+        if clave and (clave in titulo_min or clave in proc_min):
+            return clave.upper()
     for proc_prohibido in PROCESOS_PROHIBIDOS:
         if proc_prohibido in proc_min:
             return proc_prohibido.removesuffix(".exe").upper()
-
     return evaluar_intencion_en_titulo(titulo, proceso)
 
 

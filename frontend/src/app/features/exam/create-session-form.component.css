@@ -60,6 +60,10 @@ h2 {
   margin-top: 0.9rem;
 }
 
+.mb-sm {
+  margin-bottom: 0.85rem;
+}
+
 .field {
   display: flex;
   flex-direction: column;

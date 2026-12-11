@@ -13,6 +13,8 @@ export interface CreateSessionPayload {
   vlsm_groups: VlsmGroup[];
   instructions_file_name: string | null;
   topology_file_name: string | null;
+  blocked_domains?: string[];
+  monitored_keywords?: string[];
 }
 
 @Injectable({ providedIn: 'root' })

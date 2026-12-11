@@ -33,7 +33,7 @@ class OrquestadorAgente:
         self.recolector = RecolectorTeclado()
         self.buffer_video = BufferCircularVideo(max_cuadros=BUFFER_VIDEO_SECONDS)
         self.monitor_usb, self.monitor_remotos = MonitorUSB(), MonitorProcesosRemotos()
-        self.nombre_estudiante, self.token_actual = "", ""
+        self.nombre_estudiante, self.token_actual, self.dominios_bloqueo, self.palabras_extra = "", "", None, ()
         self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado = Path("."), Path("."), None
         self.alertas_ventana: list[dict[str, Any]] = []
         self.historial_ventanas: list[dict[str, Any]] = []
@@ -80,6 +80,9 @@ class OrquestadorAgente:
         if error or not datos:
             messagebox.showerror("Token no válido", error or "No existe una sesión de examen activa."); return
         self.nombre_estudiante, self.token_actual = str(datos.get("student_name", nombre)), str(datos.get("station_token", token))
+        doms = datos.get("blocked_domains")
+        self.dominios_bloqueo = [str(d) for d in doms] if isinstance(doms, list) and doms else None
+        self.palabras_extra = tuple(str(k) for k in datos.get("monitored_keywords", []) if str(k).strip())
         duracion_seg = int(datos.get("duration_minutes", 90)) * 60
         self.carpeta_estudiante, self.carpeta_trabajo = calcular_rutas_estudiante(self.nombre_estudiante)
         detalles = f"Sesión     : {datos.get('session_name', '')}\nEstudiante : {self.nombre_estudiante}  |  Grupo: {datos.get('vlsm_group', '')}\nMAC Equipo : {self.mac_estacion}\n\n{datos.get('vlsm_content', '')}"
@@ -98,8 +101,7 @@ class OrquestadorAgente:
     def _arrancar_examen_con_hora_fin(self, hora_fin: float, es_recuperacion: bool = False) -> None:
         self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado = preparar_carpetas_estudiante(self.nombre_estudiante)
         self.monitor_usb.reiniciar_base(); self.monitor_remotos.reiniciar()
-        if not aplicar_bloqueo():
-            self._registrar_alerta("BLOQUEO_NO_APLICADO", "hosts", "sistema", volcar=False)
+        if not aplicar_bloqueo(self.dominios_bloqueo): self._registrar_alerta("BLOQUEO_NO_APLICADO", "hosts", "sistema", volcar=False)
         if not es_recuperacion and self.ruta_pkt_asignado and self.ruta_pkt_asignado.exists():
             try: os.startfile(str(self.ruta_pkt_asignado))
             except OSError: pass
@@ -121,12 +123,9 @@ class OrquestadorAgente:
         self.app.after(1000, self._ciclo_supervision_principal)
 
     def _resolver_portapapeles_seguro(self) -> None:
-        if not self.recolector.hay_portapapeles_pendiente():
-            return
-        try:
-            texto = str(self.app.clipboard_get())[:400]
-        except Exception:
-            texto = ""
+        if not self.recolector.hay_portapapeles_pendiente(): return
+        try: texto = str(self.app.clipboard_get())[:400]
+        except Exception: texto = ""
         for alerta in self.recolector.resolver_portapapeles_en_hilo_principal(texto):
             self._registrar_alerta("PEGADO_DESDE_ORIGEN_EXTERNO", f"{alerta['ventana_origen']} -> {alerta['ventana_destino']}", alerta["proceso_origen"])
 
@@ -142,7 +141,7 @@ class OrquestadorAgente:
         hwnd = obtener_hwnd_activo()
         titulo, proceso = obtener_titulo_ventana(hwnd), obtener_proceso_de_ventana(hwnd)
         self._registrar_ventana_activa(titulo, proceso)
-        motivo = evaluar_alerta_entorno(titulo, proceso)
+        motivo = evaluar_alerta_entorno(titulo, proceso, self.palabras_extra)
         if not motivo:
             self._ultima_alerta_key = ""; return ultima
         if f"{motivo}:{titulo}" != self._ultima_alerta_key:

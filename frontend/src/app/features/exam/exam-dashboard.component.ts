@@ -45,6 +45,10 @@ import { CreateSessionFormComponent } from './create-session-form.component';
               <strong>Topología (.pkt):</strong>
               {{ session.uses_default_topology ? 'Topología base vacía' : session.topology_file_name }}
             </li>
+            <li>
+              <strong>Bloqueos activos:</strong>
+              {{ session.blocked_domains?.length || 0 }} dominios · {{ session.monitored_keywords?.length || 0 }} alertas
+            </li>
           </ul>
         </article>
       </div>

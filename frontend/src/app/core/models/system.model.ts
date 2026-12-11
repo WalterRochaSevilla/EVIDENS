@@ -30,6 +30,8 @@ export interface ActiveExamSession {
   instructions_file_name: string | null;
   topology_file_name: string | null;
   uses_default_topology: boolean;
+  blocked_domains?: string[];
+  monitored_keywords?: string[];
 }
 
 export interface StationSummary {
