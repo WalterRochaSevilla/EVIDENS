@@ -1,4 +1,4 @@
-export type RuleCategory = 'ia' | 'nube' | 'mensajeria' | 'tecnico' | 'personalizado';
+export type RuleCategory = 'ia' | 'apps' | 'nube' | 'mensajeria' | 'tecnico' | 'personalizado';
 
 export interface BlockedRuleItem {
   id: string;
@@ -12,7 +12,8 @@ export interface BlockedRuleItem {
 }
 
 export const CATEGORY_LABELS: Record<RuleCategory, string> = {
-  ia: 'Inteligencia Artificial',
+  ia: 'Inteligencia Artificial Web',
+  apps: 'Apps y Modelos Locales',
   nube: 'Nube y Descargas',
   mensajeria: 'Redes y Mensajería',
   tecnico: 'Repositorios y Foros',
@@ -29,6 +30,14 @@ export const DEFAULT_BLOCKED_CATALOG: readonly BlockedRuleItem[] = [
   { id: 'perplexity', name: 'Perplexity', category: 'ia', domains: ['perplexity.ai'], keywords: ['perplexity'], logoKey: 'perplexity', enabled: true },
   { id: 'copilot', name: 'Microsoft Copilot', category: 'ia', domains: ['copilot.microsoft.com'], keywords: ['copilot'], logoKey: 'copilot', enabled: true },
   { id: 'grok', name: 'Grok (xAI)', category: 'ia', domains: ['grok.com'], keywords: ['grok'], logoKey: 'grok', enabled: true },
+
+  { id: 'ollama', name: 'Ollama (IA Local)', category: 'apps', domains: [], keywords: ['ollama', 'ollama.exe'], logoKey: 'ollama', enabled: true },
+  { id: 'lmstudio', name: 'LM Studio (IA Local)', category: 'apps', domains: [], keywords: ['lm studio', 'lmstudio.exe'], logoKey: 'lmstudio', enabled: true },
+  { id: 'gpt4all', name: 'GPT4All / Jan (IA Local)', category: 'apps', domains: [], keywords: ['gpt4all', 'jan.exe'], logoKey: 'lmstudio', enabled: true },
+  { id: 'vscode', name: 'VS Code / Cursor / Windsurf', category: 'apps', domains: [], keywords: ['code.exe', 'cursor.exe', 'windsurf.exe'], logoKey: 'vscode', enabled: true },
+  { id: 'notepad', name: 'Bloc de notas / Notepad++', category: 'apps', domains: [], keywords: ['notepad.exe', 'notepad++.exe', 'bloc de notas'], logoKey: 'notepad', enabled: true },
+  { id: 'terminal', name: 'PowerShell / CMD', category: 'apps', domains: [], keywords: ['powershell.exe', 'cmd.exe'], logoKey: 'terminal', enabled: true },
+  { id: 'remote', name: 'AnyDesk / Parsec / TeamViewer', category: 'apps', domains: ['anydesk.com', 'parsec.app'], keywords: ['anydesk', 'parsec', 'teamviewer'], logoKey: 'remote', enabled: true },
 
   { id: 'gdrive', name: 'Google Drive', category: 'nube', domains: ['drive.google.com', 'docs.google.com'], keywords: ['google drive', 'drive.google'], logoKey: 'gdrive', enabled: true },
   { id: 'mega', name: 'MEGA', category: 'nube', domains: ['mega.nz', 'mega.io'], keywords: ['mega.nz'], logoKey: 'mega', enabled: true },

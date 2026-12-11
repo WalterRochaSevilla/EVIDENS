@@ -1,7 +1,11 @@
 import { Component, computed, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { OccupiedSeat, mapStationsToLabSeats } from '../../core/data/lab-layout';
+import {
+  OccupiedSeat,
+  buildDisambiguatedLabels,
+  mapStationsToLabSeats,
+} from '../../core/data/lab-layout';
 import { StationSummary } from '../../core/models/system.model';
 
 const MAC_MAP_KEY = 'evidens_lab_mac_map';
@@ -25,8 +29,8 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
           <svg viewBox="0 0 1000 620" class="room-svg" aria-hidden="true">
             <rect x="16" y="14" width="968" height="592" rx="14" class="room-wall" />
             <!-- Escritorio docente -->
-            <rect x="695" y="42" width="215" height="66" rx="8" class="desk-shape" />
-            <text x="772" y="80" class="table-label">ESCRITORIO DOCENTE</text>
+            <rect x="678" y="42" width="234" height="66" rx="8" class="desk-shape" />
+            <text x="692" y="79" class="table-label-left">ESCRITORIO DOCENTE</text>
 
             <!-- Isla izquierda superior (Mesas 1 y 2) -->
             <path d="M 96 202 A 128 54 0 0 1 334 202" class="table-arc" />
@@ -71,7 +75,7 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
             >
               <span class="seat-code">{{ item.seat.label }}</span>
               @if (item.station; as st) {
-                <span class="seat-student">{{ shortName(st.student_name) }}</span>
+                <span class="seat-student">{{ displayLabels().get(st.token_id) || st.student_name }}</span>
               }
             </button>
           }
@@ -182,6 +186,10 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
       fill: var(--ev-muted); font-size: 12px; font-weight: 700;
       text-anchor: middle; letter-spacing: 0.05em; font-family: var(--ev-font-sans);
     }
+    .table-label-left {
+      fill: var(--ev-muted); font-size: 11px; font-weight: 700;
+      text-anchor: start; letter-spacing: 0.04em; font-family: var(--ev-font-sans);
+    }
     .table-sub { fill: var(--ev-muted); font-size: 10px; text-anchor: middle; font-family: var(--ev-font-mono); }
     .seat-node {
       position: absolute; transform: translate(-50%, -50%);
@@ -230,6 +238,7 @@ export class LabMapComponent {
   protected readonly seatsWithStatus = computed(() =>
     mapStationsToLabSeats(this.stations(), this.seatMacMap())
   );
+  protected readonly displayLabels = computed(() => buildDisambiguatedLabels(this.stations()));
 
   protected readonly selectedItem = computed(() => {
     const id = this.selectedSeatId();
@@ -255,11 +264,6 @@ export class LabMapComponent {
     } catch {
       // Ignorar si almacenamiento local no está disponible
     }
-  }
-
-  protected shortName(fullName: string): string {
-    const parts = fullName.trim().split(/\s+/);
-    return parts.length >= 2 ? parts[parts.length - 1] : parts[0] || '';
   }
 
   protected seatTooltip(item: OccupiedSeat): string {

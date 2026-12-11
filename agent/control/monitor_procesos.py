@@ -22,6 +22,12 @@ PROCESOS_REMOTO_Y_VM: dict[str, str] = {
     "vmware-vmx.exe": "MAQUINA_VIRTUAL_VMWARE",
     "virtualboxvm.exe": "MAQUINA_VIRTUAL_VBOX",
     "vboxheadless.exe": "MAQUINA_VIRTUAL_VBOX",
+    "ollama.exe": "IA_LOCAL_OLLAMA",
+    "ollama_llama_server.exe": "IA_LOCAL_OLLAMA",
+    "lm studio.exe": "IA_LOCAL_LMSTUDIO",
+    "lmstudio.exe": "IA_LOCAL_LMSTUDIO",
+    "gpt4all.exe": "IA_LOCAL_GPT4ALL",
+    "jan.exe": "IA_LOCAL_JAN",
 }
 
 

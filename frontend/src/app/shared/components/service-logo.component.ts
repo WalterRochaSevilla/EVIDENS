@@ -115,6 +115,36 @@ import { Component, input } from '@angular/core';
             <path d="M5 14v5h14v-5M8 16h8M8.5 12.5l7.5 1.6M10 9l7 3.2M12.5 5.5l5.5 4.8" />
           </svg>
         }
+        @case ('ollama') {
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="6" y="7" width="12" height="12" rx="4" /><path d="M9 7V4M15 7V4M10 13h.01M14 13h.01" />
+          </svg>
+        }
+        @case ('lmstudio') {
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="4" width="16" height="16" rx="3" /><path d="M9 9v6h6" />
+          </svg>
+        }
+        @case ('vscode') {
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M16 4l5 2.5v11L16 20l-9-8 9-8zM7 12l-4 3.5V8.5L7 12z" />
+          </svg>
+        }
+        @case ('notepad') {
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" />
+          </svg>
+        }
+        @case ('terminal') {
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10l3 2.5L7 15M12 15h5" />
+          </svg>
+        }
+        @case ('remote') {
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" />
+          </svg>
+        }
         @default {
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
@@ -156,6 +186,12 @@ import { Component, input } from '@angular/core';
     .logo-wrap[data-key='instagram'] { background: #c13584; }
     .logo-wrap[data-key='github'] { background: #24292f; }
     .logo-wrap[data-key='stackoverflow'] { background: #d97706; }
+    .logo-wrap[data-key='ollama'] { background: #1e293b; }
+    .logo-wrap[data-key='lmstudio'] { background: #334155; }
+    .logo-wrap[data-key='vscode'] { background: #007acc; }
+    .logo-wrap[data-key='notepad'] { background: #475569; }
+    .logo-wrap[data-key='terminal'] { background: #0f172a; }
+    .logo-wrap[data-key='remote'] { background: #b91c1c; }
   `,
 })
 export class ServiceLogoComponent {

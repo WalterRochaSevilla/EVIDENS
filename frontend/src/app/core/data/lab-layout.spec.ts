@@ -3,7 +3,7 @@ import {
   createCustomRule,
   extractBlockedPayload,
 } from './blocked-catalog';
-import { LAB_SEATS, mapStationsToLabSeats } from './lab-layout';
+import { LAB_SEATS, buildDisambiguatedLabels, mapStationsToLabSeats } from './lab-layout';
 
 describe('lab-layout and blocked-catalog', () => {
   it('models exact 30 UCB lab seats (24 fixed, 5 central laptops, 1 teacher desk)', () => {
@@ -58,5 +58,20 @@ describe('lab-layout and blocked-catalog', () => {
     expect(payload.blocked_domains).toContain('instagram.com');
     expect(payload.blocked_domains).toContain('chat.qwen.ai');
     expect(payload.monitored_keywords).toContain('blackbox');
+    expect(payload.monitored_keywords).toContain('ollama');
+  });
+
+  it('disambiguates repeated first and second surnames on lab map labels', () => {
+    const stations = [
+      { token_id: 1, station_token: 'A', student_name: 'Rocha Sevilla Walter Marcelo', station_mac: null, vlsm_group: 'G1', validated_at: null, enabled_at: null },
+      { token_id: 2, station_token: 'B', student_name: 'Quiroga Sanchez Ana', station_mac: null, vlsm_group: 'G1', validated_at: null, enabled_at: null },
+      { token_id: 3, station_token: 'C', student_name: 'Quiroga Sanchez Luis', station_mac: null, vlsm_group: 'G2', validated_at: null, enabled_at: null },
+      { token_id: 4, station_token: 'D', student_name: 'Quiroga Zambrana Pedro', station_mac: null, vlsm_group: 'G2', validated_at: null, enabled_at: null },
+    ];
+    const labels = buildDisambiguatedLabels(stations);
+    expect(labels.get(1)).toBe('Rocha');
+    expect(labels.get(2)).toBe('Quiroga S. A.');
+    expect(labels.get(3)).toBe('Quiroga S. L.');
+    expect(labels.get(4)).toBe('Quiroga Z.');
   });
 });

@@ -48,7 +48,8 @@ type FilterTab = 'all' | RuleCategory;
           [ngModel]="newRuleCategory()"
           (ngModelChange)="newRuleCategory.set($event)"
         >
-          <option value="ia">IA</option>
+          <option value="ia">IA Web</option>
+          <option value="apps">App / IA Local</option>
           <option value="nube">Nube / Descargas</option>
           <option value="mensajeria">Redes / Mensajería</option>
           <option value="personalizado">Otra app / sitio</option>
@@ -123,7 +124,8 @@ export class DomainBlockerPanelComponent {
 
   protected readonly filterTabs: readonly { key: FilterTab; label: string }[] = [
     { key: 'all', label: 'Todos' },
-    { key: 'ia', label: 'IA' },
+    { key: 'ia', label: 'IA Web' },
+    { key: 'apps', label: 'Apps y IA Local' },
     { key: 'nube', label: 'Nube / Archivos' },
     { key: 'mensajeria', label: 'Redes / Chat' },
     { key: 'tecnico', label: 'Código' },

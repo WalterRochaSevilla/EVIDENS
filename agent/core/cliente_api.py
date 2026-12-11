@@ -1,9 +1,10 @@
 """Cliente HTTP ligero del agente portable para validar token y consultar control remoto."""
 
 import json
+import threading
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
 from core.configuracion import DEFAULT_SERVER_URL
 
@@ -45,9 +46,19 @@ def consultar_orden_servidor(token: str, mac: str) -> dict[str, Any] | None:
     url = f"{DEFAULT_SERVER_URL.rstrip('/')}/api/v1/tokens/control/{token}?mac={mac}"
     try:
         req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=0.6) as resp:
+        with urllib.request.urlopen(req, timeout=4.5) as resp:
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8"))
     except Exception:
         return None
     return None
+
+
+def consultar_orden_asincrona(
+    token: str, mac: str, on_result: Callable[[dict[str, Any] | None], None]
+) -> None:
+    """Ejecuta la consulta de control remoto en un hilo daemon sin congelar Tkinter."""
+    def _worker() -> None:
+        on_result(consultar_orden_servidor(token, mac))
+
+    threading.Thread(target=_worker, daemon=True).start()

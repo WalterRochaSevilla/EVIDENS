@@ -1,5 +1,6 @@
 """Lógica de negocio de validación de token general, asignación VLSM y control de estaciones."""
 
+import re
 import secrets
 import string
 from datetime import datetime, timezone
@@ -30,12 +31,22 @@ def _generar_token_estacion() -> str:
     return "".join(secrets.choice(_ALFABETO_TOKEN) for _ in range(10))
 
 
+def _tokens_palabras(texto: str) -> set[str]:
+    return set(re.findall(r"[A-Z0-9]+", _normalizar_texto(texto)))
+
+
 def _buscar_grupo_sorteado(grupos: list[dict[str, Any]], nombre_norm: str) -> dict[str, Any] | None:
+    """Empareja por coincidencia exacta de palabras y prioriza el nombre más específico (homónimos)."""
+    palabras_est = _tokens_palabras(nombre_norm)
+    mejor_grupo: dict[str, Any] | None = None
+    mejor_puntaje = 0
     for grupo in grupos:
-        inscritos = [_normalizar_texto(str(s)) for s in grupo.get("students", [])]
-        if any(ins and ins in nombre_norm for ins in inscritos):
-            return grupo
-    return None
+        for inscrito in grupo.get("students", []):
+            palabras_ins = _tokens_palabras(str(inscrito))
+            if palabras_ins and palabras_ins.issubset(palabras_est) and len(palabras_ins) > mejor_puntaje:
+                mejor_puntaje = len(palabras_ins)
+                mejor_grupo = grupo
+    return mejor_grupo
 
 
 def _seleccionar_grupo_vlsm(

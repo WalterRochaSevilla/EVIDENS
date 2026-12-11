@@ -26,7 +26,7 @@ export interface OccupiedSeat {
  */
 export const LAB_SEATS: readonly LabSeat[] = [
   // Escritorio Docente (arriba derecha)
-  { id: 'DOC-1', label: 'Docente', zone: 'docente', xPct: 86.5, yPct: 12.2 },
+  { id: 'DOC-1', label: 'Docente', zone: 'docente', xPct: 87.2, yPct: 12.2 },
 
   // Isla Izquierda Superior (Mesa 1 arriba, Mesa 2 abajo)
   { id: 'M1-1', label: 'M1-1', zone: 'fija', xPct: 12.8, yPct: 24.5 },
@@ -70,6 +70,43 @@ export const LAB_SEATS: readonly LabSeat[] = [
 
 function normalizeMac(mac: string | null | undefined): string {
   return (mac ?? '').trim().toUpperCase().replace(/-/g, ':');
+}
+
+/**
+ * Genera etiquetas cortas para el mapa priorizando el primer apellido (ej. "Rocha").
+ * Si hay homónimos del primer apellido ("Quiroga Sanchez" y "Quiroga Zambrana"),
+ * agrega inicial del segundo apellido ("Quiroga S.", "Quiroga Z.") y del nombre si ambos coinciden.
+ */
+export function buildDisambiguatedLabels(stations: readonly StationSummary[]): Map<number, string> {
+  const parsed = stations.map((st) => ({
+    id: st.token_id,
+    parts: st.student_name.trim().split(/\s+/).filter((p) => p.length > 0),
+  }));
+
+  const countFirst = new Map<string, number>();
+  const countTwo = new Map<string, number>();
+  for (const item of parsed) {
+    const k1 = (item.parts[0] ?? '').toLowerCase();
+    const k2 = `${k1}|${(item.parts[1] ?? '').toLowerCase()}`;
+    countFirst.set(k1, (countFirst.get(k1) ?? 0) + 1);
+    countTwo.set(k2, (countTwo.get(k2) ?? 0) + 1);
+  }
+
+  const result = new Map<number, string>();
+  for (const item of parsed) {
+    const [p1 = '', p2 = '', p3 = ''] = item.parts;
+    const k1 = p1.toLowerCase();
+    const k2 = `${k1}|${p2.toLowerCase()}`;
+    let label = p1;
+    if ((countFirst.get(k1) ?? 0) > 1 && p2) {
+      label = `${p1} ${p2[0].toUpperCase()}.`;
+      if ((countTwo.get(k2) ?? 0) > 1 && p3) {
+        label = `${p1} ${p2[0].toUpperCase()}. ${p3[0].toUpperCase()}.`;
+      }
+    }
+    result.set(item.id, label);
+  }
+  return result;
 }
 
 /**

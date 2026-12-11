@@ -24,9 +24,9 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
               <small class="muted">{{ formatSize(current.size) }} · Vista previa</small>
             </div>
             <div class="head-actions">
-              @if (rawObjectUrl()) {
+              @if (downloadUrl()) {
                 <a
-                  [href]="rawObjectUrl()"
+                  [href]="downloadUrl()"
                   [download]="current.name"
                   class="ev-btn ev-btn-ghost ev-btn-sm"
                 >
@@ -104,7 +104,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
       border-radius: 8px;
       background: var(--ev-surface-alt);
       border: 1px solid var(--ev-border);
-      font-family: Consolas, monospace;
+      font-family: var(--ev-font-mono);
       font-size: 0.82rem;
       line-height: 1.5;
       white-space: pre-wrap;
@@ -129,6 +129,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 })
 export class FilePreviewModalComponent implements OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
+  private activeObjectUrl: string | null = null;
 
   readonly file = input<File | null>(null);
   readonly closed = output<void>();
@@ -136,15 +137,19 @@ export class FilePreviewModalComponent implements OnDestroy {
   protected readonly mode = signal<'text' | 'pdf' | 'binary'>('text');
   protected readonly textContent = signal<string>('');
   protected readonly safePdfUrl = signal<SafeResourceUrl | null>(null);
-  protected readonly rawObjectUrl = signal<string | null>(null);
+  protected readonly downloadUrl = signal<SafeResourceUrl | null>(null);
   protected readonly binaryNote = signal<string>('');
 
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       const current = this.file();
       this.revokeCurrentUrl();
-      if (!current) return;
+      if (!current) {
+        this.textContent.set('');
+        return;
+      }
       this.loadPreview(current);
+      onCleanup(() => this.revokeCurrentUrl());
     });
   }
 
@@ -161,7 +166,8 @@ export class FilePreviewModalComponent implements OnDestroy {
   private loadPreview(file: File): void {
     const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
     const objectUrl = URL.createObjectURL(file);
-    this.rawObjectUrl.set(objectUrl);
+    this.activeObjectUrl = objectUrl;
+    this.downloadUrl.set(this.sanitizer.bypassSecurityTrustUrl(objectUrl));
 
     if (ext === 'pdf') {
       this.mode.set('pdf');
@@ -170,6 +176,7 @@ export class FilePreviewModalComponent implements OnDestroy {
     }
     if (['txt', 'csv', 'json', 'tsv'].includes(ext)) {
       this.mode.set('text');
+      this.textContent.set('Cargando contenido...');
       void file.text().then((raw) => this.textContent.set(this.formatText(raw, ext)));
       return;
     }
@@ -191,11 +198,11 @@ export class FilePreviewModalComponent implements OnDestroy {
   }
 
   private revokeCurrentUrl(): void {
-    const url = this.rawObjectUrl();
-    if (url) {
-      URL.revokeObjectURL(url);
-      this.rawObjectUrl.set(null);
-      this.safePdfUrl.set(null);
+    if (this.activeObjectUrl) {
+      URL.revokeObjectURL(this.activeObjectUrl);
+      this.activeObjectUrl = null;
     }
+    this.downloadUrl.set(null);
+    this.safePdfUrl.set(null);
   }
 }

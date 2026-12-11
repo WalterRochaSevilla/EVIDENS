@@ -92,7 +92,7 @@ class InterfazFases(tk.Tk):
     def mostrar_fase_token(self, al_validar: Callable[[str, str], None]) -> None:
         self._limpiar_contenedor()
         tk.Label(self.contenedor, text="Registro de Estación y Token", font=(_FUENTE_UI, 13, "bold"), bg=_BLANCO, fg="#2d3748").pack(pady=(25, 15))
-        tk.Label(self.contenedor, text="Nombre completo del estudiante:", font=(_FUENTE_UI, 10), bg=_BLANCO, fg="#4a5568").pack(pady=(5, 3))
+        tk.Label(self.contenedor, text="Apellidos y Nombres (Ej. Rocha Sevilla Walter):", font=(_FUENTE_UI, 10), bg=_BLANCO, fg="#4a5568").pack(pady=(5, 3))
         entrada_nombre = ttk.Entry(self.contenedor, font=(_FUENTE_UI, 11), width=36)
         entrada_nombre.pack(pady=4, ipady=3); entrada_nombre.focus()
         tk.Label(self.contenedor, text="Código de acceso (Token):", font=(_FUENTE_UI, 10), bg=_BLANCO, fg="#4a5568").pack(pady=(12, 3))
