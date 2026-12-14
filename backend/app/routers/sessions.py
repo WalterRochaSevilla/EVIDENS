@@ -1,6 +1,7 @@
 """Router HTTP para gestión de sesiones de examen y estaciones conectadas."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -10,7 +11,7 @@ from app.schemas.session import (
     ExamSessionResponse,
     StationSummaryResponse,
 )
-from app.services import session_service, token_service
+from app.services import session_files_service, session_service, token_service
 
 router = APIRouter(prefix="/api/v1/sessions", tags=["Sesiones"])
 
@@ -41,6 +42,26 @@ async def finish_exam_session(
     session_id: int, db: AsyncSession = Depends(get_db)
 ) -> ExamSessionResponse:
     return await session_service.finish_session(db, session_id)
+
+
+@router.post("/{session_id}/files")
+async def upload_session_files(
+    session_id: int,
+    instructions_file: UploadFile | None = File(default=None),
+    topology_file: UploadFile | None = File(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str | None]:
+    return await session_files_service.save_session_files(
+        db, session_id, instructions_file, topology_file
+    )
+
+
+@router.get("/{session_id}/files/{kind}")
+async def download_session_file(
+    session_id: int, kind: str, db: AsyncSession = Depends(get_db)
+) -> FileResponse:
+    ruta, nombre_publico = await session_files_service.resolve_session_file(db, session_id, kind)
+    return FileResponse(path=ruta, filename=nombre_publico, media_type="application/octet-stream")
 
 
 @router.get("/{session_id}/stations", response_model=list[StationSummaryResponse])

@@ -1,6 +1,7 @@
 """Lanzador unificado de desarrollo para EVIDENS (Backend FastAPI + Frontend Angular)."""
 
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -32,10 +33,21 @@ def _resolver_npm() -> str:
     return npm_cmd
 
 
+def _obtener_ip_lan() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return str(s.getsockname()[0])
+    except OSError:
+        return "127.0.0.1"
+
+
 def _imprimir_cabecera() -> None:
+    ip_lan = _obtener_ip_lan()
     print("=" * 64)
     print("  EVIDENS - Entorno Local Unificado (Backend + Panel Docente)")
     print("  Panel Docente : http://localhost:4200")
+    print(f"  IP LAN Agente : http://{ip_lan}:8000  (usar en evidens_config.json)")
     print("  Backend API   : http://localhost:8000/docs")
     print("  Salud API     : http://localhost:8000/health")
     print("  Presione Ctrl+C para detener ambos servicios limpiamente.")

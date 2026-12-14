@@ -23,6 +23,11 @@ export interface CreateSessionPayload {
   monitored_keywords?: string[];
 }
 
+export interface SessionUploadFiles {
+  instructionsFile?: File | null;
+  topologyFile?: File | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ExamSessionService {
   private readonly http = inject(HttpClient);
@@ -93,7 +98,7 @@ export class ExamSessionService {
     return `${this.evidenceUrl}/${evidenceId}/download/${kind}`;
   }
 
-  createSession(payload: CreateSessionPayload): void {
+  createSession(payload: CreateSessionPayload, files?: SessionUploadFiles): void {
     this.busySignal.set(true);
     this.errorSignal.set(null);
     this.http
@@ -107,9 +112,47 @@ export class ExamSessionService {
         })
       )
       .subscribe((created) => {
-        if (created) {
-          this.setActiveSession(created);
-          this.stationsSignal.set([]);
+        if (!created) {
+          this.busySignal.set(false);
+          return;
+        }
+        this.setActiveSession(created);
+        this.stationsSignal.set([]);
+        const hasFiles = Boolean(files?.instructionsFile || files?.topologyFile);
+        if (!hasFiles) {
+          this.busySignal.set(false);
+          return;
+        }
+        this.uploadSessionFiles(created.id, files?.instructionsFile ?? null, files?.topologyFile ?? null);
+      });
+  }
+
+  uploadSessionFiles(
+    sessionId: number,
+    instructionsFile: File | null,
+    topologyFile: File | null
+  ): void {
+    const form = new FormData();
+    if (instructionsFile) form.append('instructions_file', instructionsFile);
+    if (topologyFile) form.append('topology_file', topologyFile);
+    this.http
+      .post<{ instructions_file_name: string | null; topology_file_name: string | null }>(
+        `${this.baseUrl}/${sessionId}/files`,
+        form
+      )
+      .pipe(catchError(() => of(null)))
+      .subscribe((res) => {
+        if (res) {
+          this.activeSessionSignal.update((curr) =>
+            curr
+              ? {
+                  ...curr,
+                  instructions_file_name: res.instructions_file_name ?? curr.instructions_file_name,
+                  topology_file_name: res.topology_file_name ?? curr.topology_file_name,
+                  uses_default_topology: !res.topology_file_name,
+                }
+              : curr
+          );
         }
         this.busySignal.set(false);
       });

@@ -54,6 +54,7 @@ export class CreateSessionFormComponent {
   protected readonly topologyFile = signal<File | null>(null);
 
   protected readonly previewFile = signal<File | null>(null);
+  protected readonly showBlankTopologyConfirm = signal<boolean>(false);
   protected readonly errorMsg = signal<string | null>(null);
 
   protected readonly totalDurationMinutes = computed(
@@ -156,7 +157,26 @@ export class CreateSessionFormComponent {
       this.errorMsg.set('Cargue el archivo .txt con los grupos de direccionamiento VLSM.');
       return;
     }
+    if (!this.instructionsFile()) {
+      this.errorMsg.set(
+        'Faltan las instrucciones del examen. Adjunte un archivo (.pdf, .docx, .doc o .txt) antes de iniciar.'
+      );
+      return;
+    }
     this.errorMsg.set(null);
+    if (!this.topologyFile()) {
+      this.showBlankTopologyConfirm.set(true);
+      return;
+    }
+    this.submitSessionNow();
+  }
+
+  protected confirmBlankTopologyAndStart(): void {
+    this.showBlankTopologyConfirm.set(false);
+    this.submitSessionNow();
+  }
+
+  private submitSessionNow(): void {
     let gruposFinales = this.vlsmGroups();
     const totalAsignados = gruposFinales.reduce((acc, g) => acc + g.students.length, 0);
     if (this.detectedStudents().length > 0 && totalAsignados !== this.detectedStudents().length) {
@@ -165,17 +185,23 @@ export class CreateSessionFormComponent {
     }
 
     const { blocked_domains, monitored_keywords } = extractBlockedPayload(this.blockedRules());
-    this.sessionService.createSession({
-      name: this.computedSessionName(),
-      type: this.type(),
-      general_token: this.generalToken(),
-      duration_minutes: this.totalDurationMinutes(),
-      vlsm_groups: gruposFinales,
-      instructions_file_name: this.instructionsFile()?.name ?? null,
-      topology_file_name: this.topologyFile()?.name ?? null,
-      blocked_domains,
-      monitored_keywords,
-    });
+    this.sessionService.createSession(
+      {
+        name: this.computedSessionName(),
+        type: this.type(),
+        general_token: this.generalToken(),
+        duration_minutes: this.totalDurationMinutes(),
+        vlsm_groups: gruposFinales,
+        instructions_file_name: this.instructionsFile()?.name ?? null,
+        topology_file_name: this.topologyFile()?.name ?? null,
+        blocked_domains,
+        monitored_keywords,
+      },
+      {
+        instructionsFile: this.instructionsFile(),
+        topologyFile: this.topologyFile(),
+      }
+    );
   }
 
   private loadInitialRules(): BlockedRuleItem[] {

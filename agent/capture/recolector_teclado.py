@@ -4,6 +4,7 @@ import ctypes
 import ctypes.wintypes
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import psutil
@@ -64,9 +65,28 @@ def es_origen_copia_permitido(proceso_origen: str) -> bool:
     return not proc or any(p in proc for p in PROCESOS_ORIGEN_COPIA_PERMITIDOS)
 
 
-def evaluar_alerta_entorno(titulo: str, proceso: str, extras: tuple[str, ...] = ()) -> str | None:
-    """Evalúa IA conocida, nube/redes, procesos prohibidos o términos extra del docente."""
+def _es_instrucciones_word_permitido(
+    titulo_min: str, proc_min: str, archivo_permitido: str
+) -> bool:
+    """Permite únicamente el documento exacto de instrucciones de la sesión abierta en Word."""
+    if not archivo_permitido or proc_min != "winword.exe":
+        return False
+    ruta = Path(archivo_permitido)
+    nombre = ruta.name.lower()
+    base = ruta.stem.lower()
+    return (bool(nombre) and nombre in titulo_min) or (bool(base) and base in titulo_min)
+
+
+def evaluar_alerta_entorno(
+    titulo: str,
+    proceso: str,
+    extras: tuple[str, ...] = (),
+    archivo_instrucciones_permitido: str = "",
+) -> str | None:
+    """Evalúa IA, nube/redes, procesos prohibidos o términos del docente (con excepción exacta de Word)."""
     titulo_min, proc_min = (titulo or "").lower(), (proceso or "").lower()
+    if _es_instrucciones_word_permitido(titulo_min, proc_min, archivo_instrucciones_permitido):
+        return None
     for palabra in PALABRAS_ALERTA_VENTANA + extras:
         clave = palabra.strip().lower()
         if clave and (clave in titulo_min or clave in proc_min):

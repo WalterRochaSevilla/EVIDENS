@@ -5,13 +5,14 @@ import json
 import urllib.error
 from typing import Any
 
-from core import cliente_api
+from core import cliente_api, configuracion
 
 
 class _FakeResponse:
-    def __init__(self, status: int, body: dict[str, Any]) -> None:
+    def __init__(self, status: int, body: dict[str, Any] | bytes, headers: dict[str, str] | None = None) -> None:
         self.status = status
-        self._raw = json.dumps(body).encode("utf-8")
+        self._raw = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+        self.headers = headers or {}
 
     def read(self) -> bytes:
         return self._raw
@@ -112,3 +113,69 @@ def test_subir_evidencia_multipart_construye_y_envia(tmp_path, monkeypatch) -> N
     assert "/api/v1/evidence/upload/ABC1234567" in capturado["url"]
     assert "multipart/form-data" in capturado["ct"]
     assert b"PK_ZIP_BYTES" in capturado["body"]
+
+
+def test_obtener_url_servidor_desde_evidens_config_json(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(configuracion, "obtener_directorio_ejecutable", lambda: tmp_path)
+    assert configuracion.obtener_url_servidor() == configuracion.DEFAULT_SERVER_URL.rstrip("/")
+
+    (tmp_path / "evidens_config.json").write_text(
+        json.dumps({"server_url": "http://192.168.10.50:8000/"}), encoding="utf-8"
+    )
+    assert configuracion.obtener_url_servidor() == "http://192.168.10.50:8000"
+    assert configuracion.guardar_url_servidor("192.168.10.99:8000") == "http://192.168.10.99:8000"
+    assert configuracion.obtener_url_servidor() == "http://192.168.10.99:8000"
+
+
+def test_descargar_archivo_sesion_ok_y_404(tmp_path, monkeypatch) -> None:
+    def _fake_ok(req, timeout=15.0):
+        return _FakeResponse(
+            200,
+            b"CONTENIDO_DOCX",
+            headers={"Content-Disposition": 'attachment; filename="Guia_Parcial1.docx"'},
+        )
+
+    monkeypatch.setattr(cliente_api.urllib.request, "urlopen", _fake_ok)
+    ruta_inst = cliente_api.descargar_archivo_sesion(5, "instructions", tmp_path)
+    assert ruta_inst is not None and ruta_inst.name == "Guia_Parcial1.docx"
+    assert ruta_inst.read_bytes() == b"CONTENIDO_DOCX"
+
+    ruta_pkt = cliente_api.descargar_archivo_sesion(5, "topology", tmp_path, nombre_forzado="Rocha.pkt")
+    assert ruta_pkt is not None and ruta_pkt.name == "Rocha.pkt"
+
+    def _fake_404(req, timeout=15.0):
+        raise urllib.error.HTTPError("http://localhost:8000", 404, "Not Found", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(cliente_api.urllib.request, "urlopen", _fake_404)
+    assert cliente_api.descargar_archivo_sesion(5, "topology", tmp_path) is None
+
+
+def test_subir_evidencia_multipart_reintenta_3_veces_con_pausas(tmp_path, monkeypatch) -> None:
+    ruta_json = tmp_path / "desarrollo_examen.json"
+    ruta_json.write_text('{"dispositivos":{}}', encoding="utf-8")
+    pausas_registradas: list[float] = []
+    intentos = {"n": 0}
+
+    def _fake_sleep(seg: float) -> None:
+        pausas_registradas.append(seg)
+
+    def _flaky_open(req, timeout=20.0):
+        intentos["n"] += 1
+        if intentos["n"] < 3:
+            raise OSError("Red temporalmente caída")
+        return _FakeResponse(200, {"id": 9})
+
+    monkeypatch.setattr(cliente_api.time, "sleep", _fake_sleep)
+    monkeypatch.setattr(cliente_api.urllib.request, "urlopen", _flaky_open)
+
+    ok, _msg = cliente_api.subir_evidencia_multipart("TOK123", ruta_json)
+    assert ok is True
+    assert intentos["n"] == 3
+    assert pausas_registradas == [2.0, 4.0]
+
+    # Si los 3 intentos fallan, conserva copia local y devuelve False
+    monkeypatch.setattr(cliente_api.urllib.request, "urlopen", lambda req, timeout=20.0: (_ for _ in ()).throw(OSError("Sin red")))
+    ok2, msg2 = cliente_api.subir_evidencia_multipart("TOK123", ruta_json, pausas=(0.0, 0.0))
+    assert ok2 is False
+    assert "3 intentos" in msg2
+    assert ruta_json.exists()

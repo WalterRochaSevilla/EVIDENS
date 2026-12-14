@@ -64,6 +64,9 @@ class TokenValidateResponse(BaseModel):
     enabled: bool
     blocked_domains: list[str] = Field(default_factory=list)
     monitored_keywords: list[str] = Field(default_factory=list)
+    has_instructions_file: bool = False
+    has_topology_file: bool = False
+    instructions_file_name: str | None = None
 
 
 class StationSummaryResponse(BaseModel):

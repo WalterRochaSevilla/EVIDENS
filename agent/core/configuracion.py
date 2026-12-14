@@ -1,6 +1,7 @@
 """Configuración, selección segura de disco fijo y constantes del cliente portable EVIDENS."""
 
 import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -65,6 +66,39 @@ DOMINIOS_BLOQUEO_DEFECTO: list[str] = [
     "discord.com", "web.whatsapp.com", "whatsapp.com", "web.telegram.org", "t.me",
     "facebook.com", "messenger.com", "instagram.com",
 ]
+
+
+def obtener_directorio_ejecutable() -> Path:
+    """Retorna la carpeta donde reside el ejecutable (.exe) o la raíz de agent/ en desarrollo."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def obtener_url_servidor() -> str:
+    """Lee server_url desde evidens_config.json junto al ejecutable o usa DEFAULT_SERVER_URL."""
+    ruta_cfg = obtener_directorio_ejecutable() / "evidens_config.json"
+    if ruta_cfg.exists():
+        try:
+            datos = json.loads(ruta_cfg.read_text(encoding="utf-8"))
+            url = str(datos.get("server_url", "")).strip()
+            if url:
+                return url.rstrip("/")
+        except Exception:
+            pass
+    return DEFAULT_SERVER_URL.rstrip("/")
+
+
+def guardar_url_servidor(nueva_url: str) -> str:
+    """Guarda server_url en evidens_config.json junto al ejecutable (útil con DHCP en LAN)."""
+    limpia = nueva_url.strip().rstrip("/")
+    if not limpia:
+        return obtener_url_servidor()
+    if not limpia.startswith(("http://", "https://")):
+        limpia = f"http://{limpia}"
+    ruta_cfg = obtener_directorio_ejecutable() / "evidens_config.json"
+    ruta_cfg.write_text(json.dumps({"server_url": limpia}, indent=2), encoding="utf-8")
+    return limpia
 
 
 def _obtener_recurso_asset(nombre_archivo: str) -> Path | None:

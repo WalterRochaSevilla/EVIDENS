@@ -64,3 +64,11 @@ def test_traducir_tecla_segura_numpad_y_control_ascii() -> None:
     assert _traducir_tecla_segura(types.SimpleNamespace(char="\x16", vk=None)) == "[CTRL+V]"
     assert _traducir_tecla_segura(types.SimpleNamespace(char="\x12", vk=None)) == ""
     assert _traducir_tecla_segura(types.SimpleNamespace(char=None, vk=None, name="up")) == "[up]"
+
+
+def test_excepcion_puntual_winword_solo_instrucciones_descargadas() -> None:
+    archivo = "Evaluacion_Parcial_1.docx"
+    assert evaluar_alerta_entorno("Evaluacion_Parcial_1.docx - Word", "winword.exe", (), archivo) is None
+    assert evaluar_alerta_entorno("Evaluacion_Parcial_1 - Word", "winword.exe", (), archivo) is None
+    assert evaluar_alerta_entorno("Apuntes_Redes.docx - Word", "winword.exe", (), archivo) == "WINWORD"
+    assert evaluar_alerta_entorno("Documento1 - Word", "winword.exe", (), "") == "WINWORD"

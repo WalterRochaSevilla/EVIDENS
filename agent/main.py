@@ -16,9 +16,9 @@ from control.gestor_pkt import guardar_y_cerrar_packet_tracer, packet_tracer_est
 from control.monitor_procesos import MonitorProcesosRemotos
 from control.monitor_usb import MonitorUSB
 from control.validador_mac import obtener_mac_principal
-from core.cliente_api import consultar_orden_asincrona, enviar_alerta_asincrona, subir_evidencia_multipart, validar_token_asincrono
+from core.cliente_api import consultar_orden_asincrona, descargar_archivo_sesion, enviar_alerta_asincrona, subir_evidencia_multipart, validar_token_asincrono
 from core.configuracion import BUFFER_VIDEO_SECONDS, CHECKPOINT_INTERVAL_SEC, INACTIVITY_ALERT_SECONDS, SERVER_POLL_INTERVAL_SEC, obtener_directorio_base_evidencias
-from core.recuperacion import anexar_eventos_jsonl, calcular_rutas_estudiante, cargar_sesion_interrumpida, consolidar_y_empaquetar_entrega, guardar_checkpoint_estado, limpiar_marca_sesion_activa, listar_archivos_pkt, preparar_carpetas_estudiante
+from core.recuperacion import anexar_eventos_jsonl, calcular_rutas_estudiante, cargar_sesion_interrumpida, consolidar_y_empaquetar_entrega, guardar_checkpoint_estado, limpiar_marca_sesion_activa, limpiar_nombre_carpeta, listar_archivos_pkt, preparar_carpetas_estudiante
 from ui.ventanas_tk import InterfazFases
 
 _VENTANAS_PROPIAS_IGNORAR = ("evidens - cliente", "autorización docente", "panel de control docente")
@@ -32,10 +32,11 @@ class OrquestadorAgente:
         self.app = InterfazFases(mac_estacion=self.mac_estacion)
         self.recolector, self.buffer_video = RecolectorTeclado(), BufferCircularVideo(max_cuadros=BUFFER_VIDEO_SECONDS)
         self.monitor_usb, self.monitor_remotos = MonitorUSB(), MonitorProcesosRemotos()
-        self.nombre_estudiante, self.nombre_sesion, self.token_actual = "", "", ""
+        self.nombre_estudiante, self.nombre_sesion, self.token_actual, self.session_id = "", "", "", 0
+        self.tiene_topologia_custom, self.tiene_instrucciones_srv = False, False
         self.dominios_bloqueo: list[str] | None = None
         self.palabras_extra: tuple[str, ...] = ()
-        self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado = Path("."), Path("."), None
+        self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado, self.ruta_instrucciones = Path("."), Path("."), None, None
         self.alertas_ventana: list[dict[str, Any]] = []
         self.historial_ventanas: list[dict[str, Any]] = []
         self.cierres_forzados: list[str] = []
@@ -87,6 +88,9 @@ class OrquestadorAgente:
             self.app.restaurar_boton_validacion()
             messagebox.showerror("Token no válido", error or "No existe una sesión de examen activa."); return
         self.nombre_estudiante, self.nombre_sesion, self.token_actual = str(datos.get("student_name", nombre)), str(datos.get("session_name", "")), str(datos.get("station_token", token))
+        self.session_id = int(datos.get("session_id", 0))
+        self.tiene_topologia_custom = bool(datos.get("has_topology_file", False))
+        self.tiene_instrucciones_srv = bool(datos.get("has_instructions_file", False))
         doms = datos.get("blocked_domains")
         self.dominios_bloqueo = [str(d) for d in doms] if isinstance(doms, list) and doms else None
         self.palabras_extra = tuple(str(k) for k in datos.get("monitored_keywords", []) if str(k).strip())
@@ -117,18 +121,31 @@ class OrquestadorAgente:
             self.app.after(2500, self._sondear_habilitacion_vlsm)
         self._lanzar_consulta_asincrona(_al_responder)
 
+    def _descargar_recursos_sesion(self) -> None:
+        if self.session_id <= 0: return
+        if self.tiene_topologia_custom:
+            nombre_pkt = f"{limpiar_nombre_carpeta(self.nombre_estudiante)}.pkt"
+            pkt_srv = descargar_archivo_sesion(self.session_id, "topology", self.carpeta_trabajo, nombre_forzado=nombre_pkt)
+            if pkt_srv and pkt_srv.exists(): self.ruta_pkt_asignado = pkt_srv
+        if self.tiene_instrucciones_srv:
+            inst_srv = descargar_archivo_sesion(self.session_id, "instructions", self.carpeta_estudiante)
+            if inst_srv and inst_srv.exists(): self.ruta_instrucciones = inst_srv
+
     def _arrancar_examen_con_hora_fin(self, hora_fin: float, es_recuperacion: bool = False) -> None:
         self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado = preparar_carpetas_estudiante(self.nombre_estudiante, self.nombre_sesion)
+        if not es_recuperacion: self._descargar_recursos_sesion()
         self.monitor_usb.reiniciar_base(); self.monitor_remotos.reiniciar()
         self._ultimo_actividad_ts, self._inactividad_notificada, self._pt_visto_abierto = time.time(), False, False
         if not aplicar_bloqueo(self.dominios_bloqueo): self._registrar_alerta("BLOQUEO_NO_APLICADO", "hosts", "sistema", volcar=False)
-        if not es_recuperacion and self.ruta_pkt_asignado and self.ruta_pkt_asignado.exists():
-            try: os.startfile(str(self.ruta_pkt_asignado))
-            except OSError: pass
+        if not es_recuperacion:
+            for ruta_auto in (self.ruta_pkt_asignado, self.ruta_instrucciones):
+                if ruta_auto and ruta_auto.exists():
+                    try: os.startfile(str(ruta_auto))
+                    except OSError: pass
         self.recolector.iniciar()
         aviso = "⚠ SESIÓN RECUPERADA TRAS CIERRE INESPERADO.\n\n" if es_recuperacion else ""
         instrucciones = f"{aviso}1. Trabaje directamente en el archivo .pkt abierto por EVIDENS (guarde con Ctrl+S).\n2. Al concluir el tiempo, EVIDENS guardará, cerrará Packet Tracer y enviará su entrega.\n3. No abra Bloc de notas, navegadores ni conecte memorias USB."
-        self.app.mostrar_fase_examen(hora_fin, instrucciones, self._finalizar_examen)
+        self.app.mostrar_fase_examen(hora_fin, instrucciones, self._finalizar_examen, ruta_instrucciones=self.ruta_instrucciones)
         self._guardar_checkpoint("EN_CURSO"); self._ciclo_supervision_principal()
 
     def _ciclo_supervision_principal(self) -> None:
@@ -162,7 +179,8 @@ class OrquestadorAgente:
         hwnd = obtener_hwnd_activo()
         titulo, proceso = obtener_titulo_ventana(hwnd), obtener_proceso_de_ventana(hwnd)
         self._registrar_ventana_activa(titulo, proceso)
-        motivo = evaluar_alerta_entorno(titulo, proceso, self.palabras_extra)
+        nombre_inst = self.ruta_instrucciones.name if self.ruta_instrucciones else ""
+        motivo = evaluar_alerta_entorno(titulo, proceso, self.palabras_extra, nombre_inst)
         if not motivo:
             self._ultima_alerta_key = ""; return ultima
         if f"{motivo}:{titulo}" != self._ultima_alerta_key:

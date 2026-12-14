@@ -154,6 +154,9 @@ async def validate_student_token(
         enabled=tok.enabled_at is not None,
         blocked_domains=list(cfg.get("blocked_domains", [])),
         monitored_keywords=list(cfg.get("monitored_keywords", [])),
+        has_instructions_file=bool(cfg.get("instructions_storage_name")),
+        has_topology_file=bool(cfg.get("topology_storage_name")),
+        instructions_file_name=cfg.get("instructions_file_name"),
     )
 
 

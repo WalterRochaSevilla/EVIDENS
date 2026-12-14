@@ -103,4 +103,49 @@ describe('vlsm-parser and ExamSessionService', () => {
     expect(service.activeSession()?.uses_default_topology).toBe(true);
     httpMock.verify();
   });
+
+  it('uploads real instructions and topology files right after creating a session', () => {
+    const service = TestBed.inject(ExamSessionService);
+    const httpMock = TestBed.inject(HttpTestingController);
+    const groups = parseVlsmTxt(SAMPLE_VLSM_TXT);
+    const instFile = new File(['guia'], 'Evaluacion1.pdf', { type: 'application/pdf' });
+    const pktFile = new File(['pkt'], 'base.pkt', { type: 'application/octet-stream' });
+
+    service.createSession(
+      {
+        name: '1er Parcial - Semestre I-2027',
+        type: 'parcial',
+        general_token: 'R1-7K4M9P',
+        duration_minutes: 90,
+        vlsm_groups: groups,
+        instructions_file_name: instFile.name,
+        topology_file_name: pktFile.name,
+      },
+      { instructionsFile: instFile, topologyFile: pktFile }
+    );
+
+    const createReq = httpMock.expectOne(`${environment.apiUrl}/api/v1/sessions`);
+    createReq.flush({
+      id: 42,
+      name: '1er Parcial - Semestre I-2027',
+      type: 'parcial',
+      general_token: 'R1-7K4M9P',
+      duration_minutes: 90,
+      started_at: '2026-12-14T16:00:00Z',
+      ended_at: null,
+      vlsm_groups: groups,
+      instructions_file_name: instFile.name,
+      topology_file_name: pktFile.name,
+      uses_default_topology: false,
+    });
+
+    const uploadReq = httpMock.expectOne(`${environment.apiUrl}/api/v1/sessions/42/files`);
+    expect(uploadReq.request.method).toBe('POST');
+    expect(uploadReq.request.body instanceof FormData).toBe(true);
+    uploadReq.flush({ instructions_file_name: 'Evaluacion1.pdf', topology_file_name: 'base.pkt' });
+
+    expect(service.activeSession()?.uses_default_topology).toBe(false);
+    expect(service.activeSession()?.topology_file_name).toBe('base.pkt');
+    httpMock.verify();
+  });
 });

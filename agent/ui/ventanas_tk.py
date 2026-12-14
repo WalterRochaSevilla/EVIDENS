@@ -3,10 +3,10 @@
 import ctypes, os, time
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 from typing import Any, Callable
 
-from core.configuracion import APP_NAME, APP_USER_MODEL_ID, obtener_ruta_icono
+from core.configuracion import APP_NAME, APP_USER_MODEL_ID, guardar_url_servidor, obtener_ruta_icono, obtener_url_servidor
 from ui.temporizador_flotante import TemporizadorFlotante, abrir_dialogo_control_docente
 
 _FUENTE_UI = "Segoe UI"
@@ -113,7 +113,20 @@ class InterfazFases(tk.Tk):
             al_validar(nombre, token)
 
         self._btn_validar = tk.Button(self.contenedor, text="Validar y Continuar", bg=_AZUL_BTN, fg=_BLANCO, font=(_FUENTE_UI, 10, "bold"), relief="flat", padx=16, pady=7, command=_enviar)
-        self._btn_validar.pack(pady=22)
+        self._btn_validar.pack(pady=(18, 10))
+        lbl_srv = tk.Label(self.contenedor, text=f"Servidor: {obtener_url_servidor()}", font=(_FUENTE_MONO, 8), bg=_BLANCO, fg=_GRIS_TXT)
+        lbl_srv.pack(pady=(6, 2))
+
+        def _cambiar_servidor() -> None:
+            nueva = simpledialog.askstring("IP del Servidor Docente", "Ingrese la URL o IP del docente (ej. http://192.168.1.50:8000):", initialvalue=obtener_url_servidor(), parent=self)
+            if nueva:
+                try:
+                    guardada = guardar_url_servidor(nueva)
+                    lbl_srv.configure(text=f"Servidor: {guardada}")
+                except OSError as exc:
+                    messagebox.showerror("Error", f"No se pudo guardar evidens_config.json: {exc}")
+
+        tk.Button(self.contenedor, text="Cambiar IP del servidor", bg="#edf2f7", fg="#2d3748", font=(_FUENTE_UI, 8), relief="flat", padx=8, pady=3, command=_cambiar_servidor).pack(pady=(0, 8))
 
     def restaurar_boton_validacion(self) -> None:
         if self._btn_validar is not None and self._btn_validar.winfo_exists():
@@ -128,7 +141,13 @@ class InterfazFases(tk.Tk):
         txt_info.insert("1.0", str(datos_vlsm.get("detalles", ""))); txt_info.configure(state="disabled")
         tk.Label(self.contenedor, text="⏳ Esperando habilitación del docente desde el servidor...", font=(_FUENTE_UI, 10, "italic"), bg=_BLANCO, fg="#d69e2e").pack(pady=14)
 
-    def mostrar_fase_examen(self, hora_fin: float, instrucciones: str, al_finalizar: Callable[[str], None]) -> None:
+    def mostrar_fase_examen(
+        self,
+        hora_fin: float,
+        instrucciones: str,
+        al_finalizar: Callable[[str], None],
+        ruta_instrucciones: Path | None = None,
+    ) -> None:
         self._limpiar_contenedor()
         self.examen_activo, self._hora_fin, self._al_finalizar_examen = True, float(hora_fin), al_finalizar
         barra = tk.Frame(self.contenedor, bg="#edf2f7", padx=12, pady=6)
@@ -151,10 +170,18 @@ class InterfazFases(tk.Tk):
         pie = tk.Frame(self.contenedor, bg=_BLANCO)
         pie.pack(fill="x", padx=15, pady=8)
         tk.Button(pie, text="🗕 Minimizar a Esquina", bg="#1e3a8a", fg=_BLANCO, font=(_FUENTE_UI, 9, "bold"), relief="flat", padx=10, pady=4, command=self.iconify).pack(side="left")
+        if ruta_instrucciones and ruta_instrucciones.exists():
+            tk.Button(pie, text="📄 Abrir Instrucciones", bg=_AZUL_BTN, fg=_BLANCO, font=(_FUENTE_UI, 9, "bold"), relief="flat", padx=10, pady=4, command=lambda: self._abrir_archivo_local(ruta_instrucciones)).pack(side="left", padx=8)
         tk.Label(pie, text="🔒 Guardado y entrega automáticos al concluir", font=(_FUENTE_UI, 8, "italic"), bg=_BLANCO, fg=_GRIS_TXT).pack(side="right")
 
         self._flotante = TemporizadorFlotante(self, self._restaurar_ventana, self._abrir_panel_docente)
         self._refrescar_etiquetas_tiempo(); self.after(1200, self.iconify)
+
+    def _abrir_archivo_local(self, ruta: Path) -> None:
+        try:
+            os.startfile(str(ruta))
+        except OSError:
+            messagebox.showerror("Error", f"No se pudo abrir el archivo: {ruta.name}")
 
     def _restaurar_ventana(self) -> None:
         self.deiconify(); self.lift(); self.focus_force()
