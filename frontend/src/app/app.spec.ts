@@ -26,7 +26,7 @@ describe('App', () => {
 
   it('should show header with EVIDENS brand and collapsible sidebar after login', () => {
     const auth = TestBed.inject(AuthService);
-    auth.loginMock('docente@ucb.edu.bo', 'evidens2026');
+    auth.setSession('jwt.test.token', { name: 'Docente', email: 'docente@ucb.edu.bo' });
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;

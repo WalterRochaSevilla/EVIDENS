@@ -75,6 +75,7 @@ export interface EvidenceItem {
   devices_count: number;
   has_zip: boolean;
   has_pkt: boolean;
+  has_video?: boolean;
   keylog: Record<string, unknown>;
   clips: Record<string, unknown>[];
 }

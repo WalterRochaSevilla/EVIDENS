@@ -82,7 +82,9 @@ import { ThemeService } from '../../core/services/theme.service';
             <p class="error-msg">{{ error() }}</p>
           }
 
-          <button type="submit" class="ev-btn ev-btn-primary full">Ingresar al Panel</button>
+          <button type="submit" class="ev-btn ev-btn-primary full" [disabled]="loading()">
+            {{ loading() ? 'Verificando...' : 'Ingresar al Panel' }}
+          </button>
         </form>
       </div>
     </div>
@@ -118,6 +120,7 @@ export class LoginComponent {
   protected readonly email = signal<string>('');
   protected readonly password = signal<string>('');
   protected readonly showPassword = signal<boolean>(false);
+  protected readonly loading = signal<boolean>(false);
   protected readonly error = signal<string | null>(null);
 
   protected togglePassword(): void {
@@ -125,11 +128,15 @@ export class LoginComponent {
   }
 
   protected onSubmit(): void {
-    if (!this.auth.loginMock(this.email(), this.password())) {
-      this.error.set('Credenciales incorrectas. Verifique su correo y contraseña.');
-      return;
-    }
+    this.loading.set(true);
     this.error.set(null);
-    void this.router.navigate(['/sesiones']);
+    this.auth.login(this.email(), this.password()).subscribe((res) => {
+      this.loading.set(false);
+      if (!res.ok) {
+        this.error.set(res.error ?? 'Credenciales incorrectas.');
+        return;
+      }
+      void this.router.navigate(['/sesiones']);
+    });
   }
 }

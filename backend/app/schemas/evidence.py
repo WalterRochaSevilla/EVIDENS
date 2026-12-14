@@ -34,6 +34,7 @@ class EvidenceItemResponse(BaseModel):
     devices_count: int
     has_zip: bool
     has_pkt: bool
+    has_video: bool = False
     keylog: dict[str, Any]
     clips: list[dict[str, Any]]
 

@@ -10,6 +10,7 @@ import {
   StationSummary,
   VlsmGroup,
 } from '../models/system.model';
+import { AuthService } from './auth.service';
 
 export interface CreateSessionPayload {
   name: string;
@@ -31,6 +32,7 @@ export interface SessionUploadFiles {
 @Injectable({ providedIn: 'root' })
 export class ExamSessionService {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
   private readonly baseUrl = `${environment.apiUrl}/api/v1/sessions`;
   private readonly evidenceUrl = `${environment.apiUrl}/api/v1/evidence`;
 
@@ -94,8 +96,10 @@ export class ExamSessionService {
       .subscribe((groups) => this.evidenceGroupsSignal.set(groups));
   }
 
-  getDownloadUrl(evidenceId: number, kind: 'zip' | 'pkt'): string {
-    return `${this.evidenceUrl}/${evidenceId}/download/${kind}`;
+  getDownloadUrl(evidenceId: number, kind: 'zip' | 'pkt' | 'video' | 'json' | 'txt'): string {
+    const base = `${this.evidenceUrl}/${evidenceId}/download/${kind}`;
+    const jwt = this.auth.token();
+    return jwt ? `${base}?token=${encodeURIComponent(jwt)}` : base;
   }
 
   createSession(payload: CreateSessionPayload, files?: SessionUploadFiles): void {

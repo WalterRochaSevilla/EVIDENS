@@ -1,8 +1,9 @@
-"""Lógica de negocio para recepción Multipart, almacenamiento y consulta de evidencias."""
+"""Lógica de negocio para recepción Multipart sin duplicación, caché temporal y descargas."""
 
 import hashlib
 import json
 import re
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.evidence_package import EvidencePackage
 from app.repositories import evidence_repository, token_repository
 from app.schemas.evidence import EvidenceItemResponse, SessionEvidenceGroupResponse
-from app.services import monitor_state
-
-_STORAGE_ROOT = Path(__file__).resolve().parents[2] / "storage"
+from app.services import monitor_state, storage_service
 
 
 def _slug(texto: str) -> str:
@@ -27,8 +26,19 @@ def _calcular_conteos(keylog: dict[str, Any]) -> tuple[int, int, int]:
     dev_map = dispositivos if isinstance(dispositivos, dict) else {}
     total_cmds = sum(len(v) for v in dev_map.values() if isinstance(v, list))
     cronologia = keylog.get("cronologia")
-    alertas = [e for e in cronologia if isinstance(e, dict) and e.get("tipo") == "alerta"] if isinstance(cronologia, list) else []
+    alertas = (
+        [e for e in cronologia if isinstance(e, dict) and e.get("tipo") == "alerta"]
+        if isinstance(cronologia, list)
+        else []
+    )
     return len(dev_map), total_cmds, len(alertas)
+
+
+def _tiene_video_en_evidencia(keylog: dict[str, Any], clips: list[dict[str, Any]]) -> bool:
+    video = keylog.get("video")
+    if isinstance(video, dict) and bool(video.get("archivo")):
+        return True
+    return len(clips) > 0
 
 
 def _evidencia_a_schema(ev: EvidencePackage) -> EvidenceItemResponse:
@@ -38,9 +48,9 @@ def _evidencia_a_schema(ev: EvidencePackage) -> EvidenceItemResponse:
     keylog = ev.keylog if isinstance(ev.keylog, dict) else {}
     meta = keylog.get("metadata") if isinstance(keylog.get("metadata"), dict) else {}
     devs, cmds, alerts = _calcular_conteos(keylog)
-    zip_path = Path(ev.pkt_file_path) if ev.pkt_file_path else None
-    carpeta = zip_path.parent if zip_path and zip_path.exists() else None
-    has_pkt = bool(carpeta and any(carpeta.glob("*.pkt")))
+    clips = ev.clips if isinstance(ev.clips, list) else []
+    has_zip = bool(ev.pkt_file_path)
+    has_pkt = bool(keylog.get("archivos_pkt")) and has_zip
     return EvidenceItemResponse(
         id=ev.id,
         token_id=ev.token_id,
@@ -55,11 +65,55 @@ def _evidencia_a_schema(ev: EvidencePackage) -> EvidenceItemResponse:
         total_commands=cmds,
         total_alerts=alerts,
         devices_count=devs,
-        has_zip=bool(zip_path and zip_path.exists()),
+        has_zip=has_zip,
         has_pkt=has_pkt,
+        has_video=_tiene_video_en_evidencia(keylog, clips) and has_zip,
         keylog=keylog,
-        clips=ev.clips if isinstance(ev.clips, list) else [],
+        clips=clips,
     )
+
+
+def generar_txt_comandos(keylog: dict[str, Any], student_name: str) -> str:
+    """Genera comandos_por_dispositivo.txt al vuelo desde keylog.dispositivos en PostgreSQL."""
+    meta = keylog.get("metadata") if isinstance(keylog.get("metadata"), dict) else {}
+    dispositivos = keylog.get("dispositivos") if isinstance(keylog.get("dispositivos"), dict) else {}
+    lineas = [
+        f"EVIDENS — Comandos por Dispositivo ({student_name})",
+        f"Fecha entrega: {meta.get('fecha_entrega', 'N/A')} | Estado: {meta.get('estado_sesion', 'FINALIZADO')}",
+        "=" * 64,
+    ]
+    if not dispositivos:
+        lineas.append("(Sin comandos CLI registrados en Cisco Packet Tracer)")
+        return "\n".join(lineas) + "\n"
+    for equipo, cmds in dispositivos.items():
+        lista = cmds if isinstance(cmds, list) else []
+        lineas.append(f"\n[{equipo}] ({len(lista)} comandos)")
+        lineas.extend(f"  {c}" for c in lista)
+    return "\n".join(lineas) + "\n"
+
+
+def extraer_desde_zip_a_cache(zip_path: Path, cache_dir: Path, kind: str) -> Path | None:
+    """Extrae resumen_incidentes.mp4 o el primer .pkt desde el .zip hacia la caché temporal."""
+    if not zip_path.exists() or not zipfile.is_zipfile(zip_path):
+        return None
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        candidatos = _buscar_miembro_zip(zf.namelist(), kind)
+        if not candidatos:
+            return None
+        miembro = candidatos[0]
+        nombre_salida = "resumen_incidentes.mp4" if kind == "video" else Path(miembro).name
+        destino = cache_dir / nombre_salida
+        destino.write_bytes(zf.read(miembro))
+        return destino
+
+
+def _buscar_miembro_zip(nombres: list[str], kind: str) -> list[str]:
+    if kind == "video":
+        return [n for n in nombres if Path(n).name.lower() == "resumen_incidentes.mp4"]
+    if kind == "pkt":
+        return [n for n in nombres if n.lower().endswith(".pkt")]
+    return []
 
 
 async def upload_evidence_package(
@@ -67,12 +121,12 @@ async def upload_evidence_package(
     station_token: str,
     desarrollo_json: str,
     zip_file: UploadFile | None,
-    pkt_file: UploadFile | None,
+    _pkt_file: UploadFile | None = None,
 ) -> EvidenceItemResponse:
+    """Guarda únicamente el .zip en almacenamiento (cero duplicación) y registra metadata en Neon."""
     tok = await token_repository.get_token_by_code(db, station_token)
     if tok is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token de estación no encontrado.")
-
     try:
         keylog = json.loads(desarrollo_json)
     except json.JSONDecodeError as exc:
@@ -81,17 +135,10 @@ async def upload_evidence_package(
     session_cfg = (tok.session.config if tok.session else None) or {}
     session_name = str(session_cfg.get("name", f"sesion_{tok.session_id}"))
     student_name = tok.student.name if tok.student else f"estudiante_{tok.student_id}"
-    destino = _STORAGE_ROOT / _slug(session_name) / _slug(student_name)
-    destino.mkdir(parents=True, exist_ok=True)
-
-    (destino / "desarrollo_examen.json").write_text(
-        json.dumps(keylog, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
-    ruta_zip = destino / f"entrega_{_slug(student_name)}.zip"
+    clave_zip = ""
     if zip_file is not None:
-        ruta_zip.write_bytes(await zip_file.read())
-    if pkt_file is not None and pkt_file.filename:
-        (destino / f"{_slug(student_name)}.pkt").write_bytes(await pkt_file.read())
+        clave_zip = f"evidences/{_slug(session_name)}/{_slug(student_name)}/entrega_{_slug(student_name)}.zip"
+        storage_service.put_bytes(clave_zip, await zip_file.read(), content_type="application/zip")
 
     integridad = keylog.get("integridad") if isinstance(keylog.get("integridad"), dict) else {}
     sha256 = str(integridad.get("sha256_json") or hashlib.sha256(desarrollo_json.encode("utf-8")).hexdigest())[:64]
@@ -99,12 +146,7 @@ async def upload_evidence_package(
     clips = video.get("capitulos", []) if isinstance(video.get("capitulos"), list) else []
 
     guardada = await evidence_repository.upsert_evidence(
-        db,
-        token_id=tok.id,
-        keylog=keylog,
-        pkt_file_path=str(ruta_zip),
-        clips=clips,
-        sha256=sha256,
+        db, token_id=tok.id, keylog=keylog, pkt_file_path=clave_zip, clips=clips, sha256=sha256
     )
     meta = keylog.get("metadata") if isinstance(keylog.get("metadata"), dict) else {}
     monitor_state.mark_station_closed(tok.token, str(meta.get("estado_sesion", "FINALIZADO")))
@@ -132,15 +174,51 @@ async def list_grouped_evidences(db: AsyncSession) -> list[SessionEvidenceGroupR
     return list(grupos.values())
 
 
-async def resolve_download_file(db: AsyncSession, evidence_id: int, kind: str) -> Path:
+async def resolve_text_download(
+    db: AsyncSession, evidence_id: int, kind: str
+) -> tuple[bytes, str, str]:
+    """Genera json o txt al vuelo desde PostgreSQL sin leer almacenamiento binario."""
+    ev = await evidence_repository.get_by_id(db, evidence_id)
+    if ev is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidencia no encontrada.")
+    student = ev.token_ref.student.name if (ev.token_ref and ev.token_ref.student) else f"evidencia_{ev.id}"
+    slug = _slug(student)
+    keylog = ev.keylog if isinstance(ev.keylog, dict) else {}
+    if kind == "json":
+        contenido = json.dumps(keylog, indent=2, ensure_ascii=False).encode("utf-8")
+        return contenido, f"desarrollo_{slug}.json", "application/json"
+    txt = generar_txt_comandos(keylog, student).encode("utf-8")
+    return txt, f"comandos_{slug}.txt", "text/plain; charset=utf-8"
+
+
+def _buscar_en_cache(cache_dir: Path, kind: str) -> Path | None:
+    if kind == "video":
+        candidato = cache_dir / "resumen_incidentes.mp4"
+        return candidato if candidato.exists() else None
+    pkts = list(cache_dir.glob("*.pkt"))
+    return pkts[0] if pkts else None
+
+
+async def resolve_binary_download(
+    db: AsyncSession, evidence_id: int, kind: str
+) -> tuple[Path, str]:
+    """Sirve zip, pkt o video usando caché temporal sin duplicar archivos en R2."""
     ev = await evidence_repository.get_by_id(db, evidence_id)
     if ev is None or not ev.pkt_file_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidencia no encontrada.")
-    ruta_zip = Path(ev.pkt_file_path)
-    if kind == "zip" and ruta_zip.exists():
-        return ruta_zip
-    if kind == "pkt" and ruta_zip.parent.exists():
-        pkts = list(ruta_zip.parent.glob("*.pkt"))
-        if pkts:
-            return pkts[0]
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Archivo .{kind} no disponible.")
+    cache_dir = storage_service.get_evidence_cache_dir(ev.id)
+    if kind in ("pkt", "video"):
+        en_cache = _buscar_en_cache(cache_dir, kind)
+        if en_cache is not None:
+            return en_cache, ("video/mp4" if kind == "video" else "application/octet-stream")
+
+    zip_path = storage_service.ensure_local_file(ev.pkt_file_path, cache_dir / Path(ev.pkt_file_path).name)
+    if zip_path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo .zip no disponible.")
+    if kind == "zip":
+        return zip_path, "application/zip"
+
+    extraido = extraer_desde_zip_a_cache(zip_path, cache_dir, kind)
+    if extraido is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Archivo {kind} no presente en el .zip.")
+    return extraido, ("video/mp4" if kind == "video" else "application/octet-stream")

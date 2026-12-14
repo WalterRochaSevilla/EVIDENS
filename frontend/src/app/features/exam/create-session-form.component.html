@@ -232,8 +232,8 @@
       <div class="field">
         <span>Instrucciones del examen (obligatorio)</span>
         <app-file-dropzone
-          accept=".pdf,.docx,.doc,.txt"
-          formatsHint="Tipos aceptados: .pdf, .docx, .doc, .txt"
+          accept=".pdf,.docx,.doc"
+          formatsHint="Tipos aceptados: .pdf, .docx, .doc"
           [file]="instructionsFile()"
           (fileSelected)="instructionsFile.set($event)"
           (previewRequested)="openPreview($event)"

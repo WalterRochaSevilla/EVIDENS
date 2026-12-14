@@ -159,7 +159,7 @@ export class CreateSessionFormComponent {
     }
     if (!this.instructionsFile()) {
       this.errorMsg.set(
-        'Faltan las instrucciones del examen. Adjunte un archivo (.pdf, .docx, .doc o .txt) antes de iniciar.'
+        'Faltan las instrucciones del examen. Adjunte un archivo (.pdf, .docx o .doc) antes de iniciar.'
       );
       return;
     }

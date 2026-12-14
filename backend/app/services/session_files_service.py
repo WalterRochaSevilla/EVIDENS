@@ -1,4 +1,4 @@
-"""Almacenamiento y entrega segura de archivos reales de sesión (.docx/.pdf y .pkt)."""
+"""Almacenamiento y entrega segura de archivos reales de sesión (.pdf/.docx/.doc y .pkt)."""
 
 import re
 from pathlib import Path
@@ -7,9 +7,9 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories import session_repository
+from app.services import storage_service
 
-_SESSIONS_STORAGE_ROOT = Path(__file__).resolve().parents[2] / "storage" / "sessions"
-_ALLOWED_INSTRUCTIONS_EXT = {".pdf", ".docx", ".doc", ".txt"}
+_ALLOWED_INSTRUCTIONS_EXT = {".pdf", ".docx", ".doc"}
 _ALLOWED_TOPOLOGY_EXT = {".pkt"}
 
 
@@ -29,12 +29,6 @@ def _validar_extension(filename: str, permitidas: set[str], etiqueta: str) -> st
     return ext
 
 
-def _directorio_sesion(session_id: int) -> Path:
-    carpeta = _SESSIONS_STORAGE_ROOT / str(session_id)
-    carpeta.mkdir(parents=True, exist_ok=True)
-    return carpeta
-
-
 async def save_session_files(
     db: AsyncSession,
     session_id: int,
@@ -45,22 +39,23 @@ async def save_session_files(
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
 
-    carpeta = _directorio_sesion(session_id)
     cfg = dict(session.config or {})
 
     if instructions_file is not None and instructions_file.filename:
         nombre = _sanitizar_nombre_archivo(instructions_file.filename, "instrucciones.pdf")
         _validar_extension(nombre, _ALLOWED_INSTRUCTIONS_EXT, "instrucciones")
-        (carpeta / f"instructions__{nombre}").write_bytes(await instructions_file.read())
+        clave = f"sessions/{session_id}/instructions__{nombre}"
+        storage_service.put_bytes(clave, await instructions_file.read())
         cfg["instructions_file_name"] = nombre
-        cfg["instructions_storage_name"] = f"instructions__{nombre}"
+        cfg["instructions_storage_name"] = clave
 
     if topology_file is not None and topology_file.filename:
         nombre = _sanitizar_nombre_archivo(topology_file.filename, "topologia.pkt")
         _validar_extension(nombre, _ALLOWED_TOPOLOGY_EXT, "topología")
-        (carpeta / f"topology__{nombre}").write_bytes(await topology_file.read())
+        clave = f"sessions/{session_id}/topology__{nombre}"
+        storage_service.put_bytes(clave, await topology_file.read())
         cfg["topology_file_name"] = nombre
-        cfg["topology_storage_name"] = f"topology__{nombre}"
+        cfg["topology_storage_name"] = clave
 
     session.config = cfg
     await session_repository.save_session(db, session)
@@ -78,12 +73,14 @@ async def resolve_session_file(db: AsyncSession, session_id: int, kind: str) -> 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
 
     cfg = session.config or {}
-    storage_name = cfg.get(f"{kind}_storage_name")
-    display_name = cfg.get(f"{kind}_file_name") or storage_name
-    if not storage_name:
+    storage_ref = str(cfg.get(f"{kind}_storage_name") or "")
+    display_name = str(cfg.get(f"{kind}_file_name") or Path(storage_ref).name)
+    if not storage_ref:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo no adjuntado en la sesión.")
 
-    ruta = _SESSIONS_STORAGE_ROOT / str(session_id) / str(storage_name)
-    if not ruta.exists() or not ruta.is_file():
+    clave = storage_ref if "/" in storage_ref else f"sessions/{session_id}/{storage_ref}"
+    cache_dest = storage_service.get_session_cache_dir(session_id) / Path(clave).name
+    ruta = storage_service.ensure_local_file(clave, cache_dest)
+    if ruta is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo no encontrado en almacenamiento.")
-    return ruta, str(display_name)
+    return ruta, display_name

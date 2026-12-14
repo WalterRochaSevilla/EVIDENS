@@ -1,0 +1,223 @@
+<section class="head">
+  <div>
+    <h1>Evidencias</h1>
+    <p class="muted">
+      Entregas recibidas en tiempo real organizadas por sesión (sin duplicación en almacenamiento).
+    </p>
+  </div>
+  <button type="button" class="ev-btn ev-btn-ghost ev-btn-sm" (click)="sessionService.loadEvidences()">
+    Actualizar entregas
+  </button>
+</section>
+
+@if (sessionService.evidenceGroups().length === 0) {
+  <div class="ev-card empty">
+    <p><strong>No hay evidencias recibidas todavía.</strong></p>
+    <p class="muted">
+      En cuanto un estudiante finalice o el docente confirme su entrega, su paquete aparecerá aquí al instante.
+    </p>
+  </div>
+} @else {
+  <div class="ev-layout">
+    <div class="sessions-col">
+      <div class="ev-card filter-bar">
+        <input
+          class="ev-input search-input"
+          type="search"
+          name="evidenceSearch"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Buscar estudiante por nombre o apellido..."
+        />
+        <div class="filter-tabs" role="group" aria-label="Filtrar entregas">
+          <button
+            type="button"
+            class="ev-btn ev-btn-sm"
+            [class.ev-btn-primary]="filterMode() === 'all'"
+            [class.ev-btn-ghost]="filterMode() !== 'all'"
+            (click)="filterMode.set('all')"
+          >
+            Todas
+          </button>
+          <button
+            type="button"
+            class="ev-btn ev-btn-sm"
+            [class.ev-btn-primary]="filterMode() === 'alerts'"
+            [class.ev-btn-ghost]="filterMode() !== 'alerts'"
+            (click)="filterMode.set('alerts')"
+          >
+            Con alertas
+          </button>
+        </div>
+      </div>
+
+      @if (filteredGroups().length === 0) {
+        <div class="ev-card empty-sm">
+          <p class="muted">No hay entregas que coincidan con el filtro aplicado.</p>
+        </div>
+      } @else {
+        @for (group of filteredGroups(); track group.session_id) {
+          <section class="ev-card session-group">
+            <header class="group-head">
+              <div>
+                <strong>{{ group.session_name }}</strong>
+                <p class="muted">{{ group.evidences.length }} entrega(s)</p>
+              </div>
+              @if (group.is_active) {
+                <span class="ev-badge ev-badge-ok">● En curso</span>
+              } @else {
+                <span class="ev-badge ev-badge-neutral">Finalizada</span>
+              }
+            </header>
+
+            <div class="student-rows">
+              @for (ev of group.evidences; track ev.id) {
+                <button
+                  type="button"
+                  class="student-btn"
+                  [class.selected]="selectedEvidence()?.id === ev.id"
+                  (click)="selectedId.set(ev.id)"
+                >
+                  <div class="st-left">
+                    <strong>{{ ev.student_name }}</strong>
+                    <small class="muted">
+                      {{ ev.vlsm_group }} · {{ ev.devices_count }} equipos · {{ ev.total_commands }} cmds
+                    </small>
+                  </div>
+                  <div class="st-badges">
+                    @if (ev.has_video) {
+                      <span class="ev-badge ev-badge-ok">▶ Video</span>
+                    }
+                    @if (ev.total_alerts > 0) {
+                      <span class="ev-badge alert-chip">⚠ {{ ev.total_alerts }}</span>
+                    }
+                    <span class="ev-badge ev-badge-neutral">{{ ev.estado_sesion }}</span>
+                  </div>
+                </button>
+              }
+            </div>
+          </section>
+        }
+      }
+    </div>
+
+    <aside class="ev-card detail-col">
+      @if (selectedEvidence(); as current) {
+        <div class="detail-head">
+          <div>
+            <h2>{{ current.student_name }}</h2>
+            <p class="muted">
+              {{ current.session_name }} · {{ current.vlsm_group }} · MAC: {{ current.station_mac || 'N/A' }}
+            </p>
+          </div>
+          <div class="dl-actions">
+            @if (current.has_zip) {
+              <a [href]="sessionService.getDownloadUrl(current.id, 'zip')" class="ev-btn ev-btn-primary ev-btn-sm">
+                Descargar .ZIP
+              </a>
+            }
+            @if (current.has_pkt) {
+              <a [href]="sessionService.getDownloadUrl(current.id, 'pkt')" class="ev-btn ev-btn-ghost ev-btn-sm">
+                .PKT
+              </a>
+            }
+            <a [href]="sessionService.getDownloadUrl(current.id, 'json')" class="ev-btn ev-btn-ghost ev-btn-sm">
+              .JSON
+            </a>
+            <a [href]="sessionService.getDownloadUrl(current.id, 'txt')" class="ev-btn ev-btn-ghost ev-btn-sm">
+              .TXT
+            </a>
+          </div>
+        </div>
+
+        <div class="hash-box">
+          <span class="hash-label">Integridad SHA-256 (desarrollo_examen.json):</span>
+          <code>{{ current.sha256 }}</code>
+        </div>
+
+        @if (current.has_video) {
+          <section class="sub-block">
+            <h3>Resumen en video de incidentes (.mp4)</h3>
+            <video
+              #videoPlayer
+              class="incident-video"
+              controls
+              preload="metadata"
+              [src]="sessionService.getDownloadUrl(current.id, 'video')"
+            ></video>
+            @if (videoChapters().length > 0) {
+              <div class="chapters-bar">
+                @for (cap of videoChapters(); track $index) {
+                  <button
+                    type="button"
+                    class="ev-btn ev-btn-ghost ev-btn-sm chapter-btn"
+                    (click)="seekToChapter(cap.inicioSeg)"
+                  >
+                    <span class="chap-ts">{{ cap.marcaTiempo }}</span>
+                    <span>{{ cap.motivo }}</span>
+                  </button>
+                }
+              </div>
+            }
+          </section>
+        }
+
+        @if (selectedClipboard().length > 0) {
+          <section class="sub-block">
+            <h3>Eventos de portapapeles ({{ selectedClipboard().length }})</h3>
+            <ul class="clip-list">
+              @for (item of selectedClipboard(); track $index) {
+                <li [class.clip-suspect]="item.sospechoso">
+                  <div class="clip-top">
+                    <strong>{{ item.accion }} · {{ item.ventana || 'Ventana' }}</strong>
+                    <span class="ev-badge" [class.alert-chip]="item.sospechoso" [class.ev-badge-neutral]="!item.sospechoso">
+                      {{ item.clasificacion }}
+                    </span>
+                  </div>
+                  @if (item.origen || item.contenido) {
+                    <small>{{ item.origen ? 'Origen: ' + item.origen + ' — ' : '' }}{{ item.contenido }}</small>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        @if (selectedAlerts().length > 0) {
+          <section class="sub-block">
+            <h3>Alertas e incidentes ({{ selectedAlerts().length }})</h3>
+            <ul class="alerts-list">
+              @for (al of selectedAlerts(); track $index) {
+                <li>
+                  <strong>[{{ al.hora }}] {{ al.motivo }}</strong>
+                  <small>{{ al.proceso }} — {{ al.ventana }}</small>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <section class="sub-block">
+          <h3>Comandos Cisco IOS por dispositivo</h3>
+          @if (selectedDevices().length === 0) {
+            <p class="muted">No se registraron comandos CLI en Packet Tracer.</p>
+          } @else {
+            <div class="devices-stack">
+              @for (dev of selectedDevices(); track dev.device) {
+                <article class="dev-card">
+                  <header class="dev-head">
+                    <strong>{{ dev.device }}</strong>
+                    <span class="ev-badge ev-badge-neutral">{{ dev.commands.length }} cmds</span>
+                  </header>
+                  <pre class="cmd-pre">{{ dev.commands.join('\n') }}</pre>
+                </article>
+              }
+            </div>
+          }
+        </section>
+      } @else {
+        <p class="muted">Seleccione una entrega para revisar sus comandos, video, portapapeles e integridad SHA-256.</p>
+      }
+    </aside>
+  </div>
+}
