@@ -4,6 +4,10 @@ import json
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_PG_SCHEME = "postgresql://"
+_PG_ASYNCPG_SCHEME = "postgresql+asyncpg://"
+_PG_PSYCOPG2_SCHEME = "postgresql+psycopg2://"
+
 
 class Settings(BaseSettings):
     app_name: str = "EVIDENS"
@@ -40,16 +44,16 @@ class Settings(BaseSettings):
     @property
     def async_database_url(self) -> str:
         """Transforma la URL de Neon al formato requerido por SQLAlchemy async + asyncpg."""
-        url = self.database_url.replace("postgresql+psycopg2://", "postgresql://", 1)
-        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        url = self.database_url.replace(_PG_PSYCOPG2_SCHEME, _PG_SCHEME, 1)
+        url = url.replace(_PG_SCHEME, _PG_ASYNCPG_SCHEME, 1)
         url = url.replace("sslmode=require", "ssl=require")
         return url.replace("&channel_binding=require", "").replace("?channel_binding=require&", "?")
 
     @property
     def sync_database_url(self) -> str:
         """Transforma la URL de Neon al formato síncrono requerido por Alembic + psycopg2."""
-        url = self.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
+        url = self.database_url.replace(_PG_ASYNCPG_SCHEME, _PG_SCHEME, 1)
+        url = url.replace(_PG_SCHEME, _PG_PSYCOPG2_SCHEME, 1)
         return url.replace("ssl=require", "sslmode=require")
 
     model_config = SettingsConfigDict(
