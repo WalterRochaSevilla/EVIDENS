@@ -6,7 +6,14 @@ from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 from typing import Any, Callable
 
-from core.configuracion import APP_NAME, APP_USER_MODEL_ID, guardar_url_servidor, obtener_ruta_icono, obtener_url_servidor
+from core.configuracion import (
+    APP_NAME,
+    APP_USER_MODEL_ID,
+    guardar_url_servidor,
+    obtener_ruta_icono,
+    obtener_url_guardada,
+    obtener_url_servidor,
+)
 from ui.temporizador_flotante import TemporizadorFlotante, abrir_dialogo_control_docente
 
 _FUENTE_UI = "Segoe UI"
@@ -94,7 +101,34 @@ class InterfazFases(tk.Tk):
         for widget in self.contenedor.winfo_children():
             widget.destroy()
 
-    def mostrar_fase_token(self, al_validar: Callable[[str, str], None]) -> None:
+    def mostrar_fase_conexion(self) -> None:
+        self._limpiar_contenedor()
+        tk.Label(self.contenedor, text="Conectando con servidor EVIDENS...", font=(_FUENTE_UI, 13, "bold"), bg=_BLANCO, fg="#2d3748").pack(pady=(95, 8))
+        tk.Label(self.contenedor, text="Verificando disponibilidad del servidor principal...", font=(_FUENTE_UI, 9), bg=_BLANCO, fg=_GRIS_TXT).pack(pady=(0, 14))
+        barra = ttk.Progressbar(self.contenedor, mode="indeterminate", length=260)
+        barra.pack(pady=6)
+        barra.start(14)
+
+    def _solicitar_servidor_manual(self, lbl_srv: tk.Label, es_fallback: bool = False) -> None:
+        titulo = "Servidor no disponible (Modo LAN)" if es_fallback else "Cambiar servidor EVIDENS"
+        prompt = (
+            "No se pudo conectar al servidor principal ni a la última IP local.\n"
+            "Ingrese la IP o URL de la PC del docente en LAN (ej. http://192.168.1.50:8000):"
+            if es_fallback
+            else "Ingrese la URL o IP del servidor (ej. https://evidens-api.onrender.com o http://192.168.1.50:8000):"
+        )
+        inicial = (obtener_url_guardada() or "http://192.168.1.50:8000") if es_fallback else obtener_url_servidor()
+        nueva = simpledialog.askstring(titulo, prompt, initialvalue=inicial, parent=self)
+        if not nueva:
+            return
+        try:
+            guardada = guardar_url_servidor(nueva)
+            if lbl_srv.winfo_exists():
+                lbl_srv.configure(text=f"Servidor: {guardada}")
+        except OSError as exc:
+            messagebox.showerror("Error", f"No se pudo guardar evidens_config.json: {exc}")
+
+    def mostrar_fase_token(self, al_validar: Callable[[str, str], None], pedir_fallback_lan: bool = False) -> None:
         self._limpiar_contenedor()
         tk.Label(self.contenedor, text="Registro de Estación y Token", font=(_FUENTE_UI, 13, "bold"), bg=_BLANCO, fg="#2d3748").pack(pady=(25, 15))
         tk.Label(self.contenedor, text="Apellidos y Nombres (Ej. Rocha Sevilla Walter):", font=(_FUENTE_UI, 10), bg=_BLANCO, fg="#4a5568").pack(pady=(5, 3))
@@ -116,17 +150,9 @@ class InterfazFases(tk.Tk):
         self._btn_validar.pack(pady=(18, 10))
         lbl_srv = tk.Label(self.contenedor, text=f"Servidor: {obtener_url_servidor()}", font=(_FUENTE_MONO, 8), bg=_BLANCO, fg=_GRIS_TXT)
         lbl_srv.pack(pady=(6, 2))
-
-        def _cambiar_servidor() -> None:
-            nueva = simpledialog.askstring("IP del Servidor Docente", "Ingrese la URL o IP del docente (ej. http://192.168.1.50:8000):", initialvalue=obtener_url_servidor(), parent=self)
-            if nueva:
-                try:
-                    guardada = guardar_url_servidor(nueva)
-                    lbl_srv.configure(text=f"Servidor: {guardada}")
-                except OSError as exc:
-                    messagebox.showerror("Error", f"No se pudo guardar evidens_config.json: {exc}")
-
-        tk.Button(self.contenedor, text="Cambiar IP del servidor", bg="#edf2f7", fg="#2d3748", font=(_FUENTE_UI, 8), relief="flat", padx=8, pady=3, command=_cambiar_servidor).pack(pady=(0, 8))
+        tk.Button(self.contenedor, text="Cambiar servidor", bg="#f7fafc", fg=_GRIS_TXT, font=(_FUENTE_UI, 8), relief="flat", padx=8, pady=2, command=lambda: self._solicitar_servidor_manual(lbl_srv)).pack(pady=(0, 8))
+        if pedir_fallback_lan:
+            self.after(150, lambda: self._solicitar_servidor_manual(lbl_srv, es_fallback=True))
 
     def restaurar_boton_validacion(self) -> None:
         if self._btn_validar is not None and self._btn_validar.winfo_exists():

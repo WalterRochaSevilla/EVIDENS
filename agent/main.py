@@ -16,7 +16,7 @@ from control.gestor_pkt import guardar_y_cerrar_packet_tracer, packet_tracer_est
 from control.monitor_procesos import MonitorProcesosRemotos
 from control.monitor_usb import MonitorUSB
 from control.validador_mac import obtener_mac_principal
-from core.cliente_api import consultar_orden_asincrona, descargar_archivo_sesion, enviar_alerta_asincrona, subir_evidencia_multipart, validar_token_asincrono
+from core.cliente_api import consultar_orden_asincrona, descargar_archivo_sesion, enviar_alerta_asincrona, resolver_servidor_inicial_asincrono, subir_evidencia_multipart, validar_token_asincrono
 from core.cliente_ws import ClienteWebSocketEstacion
 from core.configuracion import BUFFER_VIDEO_SECONDS, CHECKPOINT_INTERVAL_SEC, INACTIVITY_ALERT_SECONDS, SERVER_POLL_INTERVAL_SEC, obtener_directorio_base_evidencias
 from core.recuperacion import anexar_eventos_jsonl, calcular_rutas_estudiante, cargar_sesion_interrumpida, consolidar_y_empaquetar_entrega, guardar_checkpoint_estado, limpiar_marca_sesion_activa, limpiar_nombre_carpeta, listar_archivos_pkt, preparar_carpetas_estudiante
@@ -52,8 +52,18 @@ class OrquestadorAgente:
             self._recuperar_sesion_interrumpida(sesion_previa)
         else:
             if hosts_estan_bloqueados() and es_administrador(): restaurar_hosts()
-            self.app.mostrar_fase_token(al_validar=self._procesar_registro_inicial)
+            self.app.mostrar_fase_conexion()
+            resolver_servidor_inicial_asincrono(self._al_resolver_servidor_inicial)
         self.app.mainloop()
+
+    def _al_resolver_servidor_inicial(self, _url: str, disponible: bool) -> None:
+        self.app.after(
+            0,
+            lambda: self.app.mostrar_fase_token(
+                al_validar=self._procesar_registro_inicial,
+                pedir_fallback_lan=not disponible,
+            ),
+        )
 
     def _registrar_alerta(self, motivo: str, ventana: str, proceso: str, volcar: bool = True) -> None:
         clip = self.buffer_video.volcar_clip(self.carpeta_estudiante / "clips", motivo) if volcar else None

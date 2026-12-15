@@ -85,6 +85,23 @@ import { ThemeService } from '../../core/services/theme.service';
           <button type="submit" class="ev-btn ev-btn-primary full" [disabled]="loading()">
             {{ loading() ? 'Verificando...' : 'Ingresar al Panel' }}
           </button>
+
+          <div class="portable-box">
+            <a
+              [href]="portableDownloadUrl"
+              class="ev-btn ev-btn-ghost full portable-btn"
+              rel="noopener noreferrer"
+              download
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Descargar Cliente Portable (.exe)</span>
+            </a>
+            <p class="portable-sub">Solo para estaciones de estudiantes · Windows</p>
+          </div>
         </form>
       </div>
     </div>
@@ -110,9 +127,18 @@ import { ThemeService } from '../../core/services/theme.service';
       background: var(--ev-danger-bg); padding: 0.55rem 0.75rem; border-radius: 7px;
     }
     .full { width: 100%; }
+    .portable-box {
+      margin-top: 0.2rem; padding-top: 1rem; border-top: 1px solid var(--ev-border);
+      display: flex; flex-direction: column; align-items: center; gap: 0.4rem;
+    }
+    .portable-btn { border-color: var(--ev-accent-border); color: var(--ev-accent); }
+    .portable-btn:hover { background: var(--ev-accent-soft); border-color: var(--ev-accent); }
+    .portable-sub { margin: 0; font-size: 0.76rem; color: var(--ev-muted); text-align: center; }
   `,
 })
 export class LoginComponent {
+  protected readonly portableDownloadUrl =
+    'https://github.com/WalterRochaSevilla/EVIDENS/releases/latest/download/EVIDENS_Cliente.exe';
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   protected readonly theme = inject(ThemeService);

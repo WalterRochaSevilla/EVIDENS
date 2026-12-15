@@ -52,6 +52,22 @@ import { ThemeService } from '../../core/services/theme.service';
             >
               {{ auth.isAuthenticated() ? 'Abrir Panel Docente' : 'Ingresar como Docente' }}
             </a>
+            <div class="portable-cta">
+              <a
+                [href]="portableDownloadUrl"
+                class="ev-btn ev-btn-ghost cta-main portable-btn"
+                rel="noopener noreferrer"
+                download
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>Descargar Cliente Portable (.exe)</span>
+              </a>
+              <span class="portable-sub">Solo para estaciones de estudiantes · Windows</span>
+            </div>
           </div>
         </section>
 
@@ -106,8 +122,15 @@ import { ThemeService } from '../../core/services/theme.service';
       line-height: 1.16; font-weight: 700;
     }
     .lead { margin: 0; font-size: 1rem; line-height: 1.6; color: var(--ev-muted); max-width: 56ch; }
-    .cta-row { margin-top: 1.75rem; }
+    .cta-row {
+      margin-top: 1.75rem; display: flex; align-items: flex-start;
+      gap: 0.9rem; flex-wrap: wrap;
+    }
     .cta-main { padding: 0.7rem 1.45rem; font-size: 0.93rem; }
+    .portable-cta { display: flex; flex-direction: column; gap: 0.35rem; }
+    .portable-btn { border-color: var(--ev-accent-border); color: var(--ev-accent); }
+    .portable-btn:hover { background: var(--ev-accent-soft); border-color: var(--ev-accent); }
+    .portable-sub { font-size: 0.76rem; color: var(--ev-muted); padding-left: 0.15rem; }
     .summary-box { padding: 1.5rem; border-top: 3px solid var(--ev-accent); }
     .summary-box h2 { margin: 0 0 1.1rem; font-size: 1rem; }
     .flow-list { margin: 0; display: flex; flex-direction: column; gap: 1rem; }
@@ -126,6 +149,8 @@ import { ThemeService } from '../../core/services/theme.service';
   `,
 })
 export class LandingComponent {
+  protected readonly portableDownloadUrl =
+    'https://github.com/WalterRochaSevilla/EVIDENS/releases/latest/download/EVIDENS_Cliente.exe';
   protected readonly auth = inject(AuthService);
   protected readonly theme = inject(ThemeService);
 }

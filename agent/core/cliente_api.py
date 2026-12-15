@@ -10,7 +10,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from core.configuracion import obtener_url_servidor
+from core.configuracion import (
+    DEFAULT_SERVER_URL,
+    establecer_url_servidor_activa,
+    obtener_url_guardada,
+    obtener_url_servidor,
+)
 
 _FILENAME_HEADER_RE = re.compile(r'filename="?([^";\r\n]+)"?', re.IGNORECASE)
 
@@ -21,6 +26,41 @@ def _extraer_detalle_error(exc: urllib.error.HTTPError) -> str:
         return str(datos.get("detail", f"Acceso denegado (HTTP {exc.code})."))
     except Exception:
         return f"Acceso denegado (HTTP {exc.code})."
+
+
+def verificar_servidor_ping(base_url: str, timeout: float = 10.0) -> bool:
+    """Verifica disponibilidad del servidor consultando GET /ping sin despertar la BD."""
+    limpia = base_url.strip().rstrip("/")
+    if not limpia:
+        return False
+    try:
+        req = urllib.request.Request(f"{limpia}/ping", method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def resolver_servidor_inicial(
+    timeout_render: float = 10.0, timeout_lan: float = 3.5
+) -> tuple[str, bool]:
+    """Prueba Render primero; si falla intenta la última IP local guardada."""
+    render_url = DEFAULT_SERVER_URL.rstrip("/")
+    if verificar_servidor_ping(render_url, timeout=timeout_render):
+        return establecer_url_servidor_activa(render_url), True
+    guardada = obtener_url_guardada()
+    if guardada and guardada != render_url and verificar_servidor_ping(guardada, timeout=timeout_lan):
+        return establecer_url_servidor_activa(guardada), True
+    return (guardada or render_url), False
+
+
+def resolver_servidor_inicial_asincrono(
+    on_result: Callable[[str, bool], None],
+) -> None:
+    """Resuelve la conectividad inicial en segundo plano sin bloquear la ventana."""
+    threading.Thread(
+        target=lambda: on_result(*resolver_servidor_inicial()), daemon=True
+    ).start()
 
 
 def validar_token_en_servidor(

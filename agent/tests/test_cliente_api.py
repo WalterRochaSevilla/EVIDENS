@@ -117,7 +117,8 @@ def test_subir_evidencia_multipart_construye_y_envia(tmp_path, monkeypatch) -> N
 
 def test_obtener_url_servidor_desde_evidens_config_json(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(configuracion, "obtener_directorio_ejecutable", lambda: tmp_path)
-    assert configuracion.obtener_url_servidor() == configuracion.DEFAULT_SERVER_URL.rstrip("/")
+    monkeypatch.setattr(configuracion, "_url_servidor_activa", None)
+    assert configuracion.obtener_url_servidor() == "https://evidens-api.onrender.com"
 
     (tmp_path / "evidens_config.json").write_text(
         json.dumps({"server_url": "http://192.168.10.50:8000/"}), encoding="utf-8"
@@ -125,6 +126,45 @@ def test_obtener_url_servidor_desde_evidens_config_json(tmp_path, monkeypatch) -
     assert configuracion.obtener_url_servidor() == "http://192.168.10.50:8000"
     assert configuracion.guardar_url_servidor("192.168.10.99:8000") == "http://192.168.10.99:8000"
     assert configuracion.obtener_url_servidor() == "http://192.168.10.99:8000"
+
+
+def test_resolver_servidor_inicial_render_y_fallback_lan(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(configuracion, "obtener_directorio_ejecutable", lambda: tmp_path)
+    monkeypatch.setattr(configuracion, "_url_servidor_activa", None)
+
+    # 1. Render responde a /ping -> entra directo con Render
+    monkeypatch.setattr(
+        cliente_api.urllib.request,
+        "urlopen",
+        lambda req, timeout=10.0: _FakeResponse(200, {"status": "alive"}),
+    )
+    url1, ok1 = cliente_api.resolver_servidor_inicial(timeout_render=1.0, timeout_lan=1.0)
+    assert ok1 is True and url1 == "https://evidens-api.onrender.com"
+
+    # 2. Render cae, pero la última IP LAN guardada responde -> usa LAN
+    (tmp_path / "evidens_config.json").write_text(
+        json.dumps({"server_url": "http://192.168.1.50:8000"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(configuracion, "_url_servidor_activa", None)
+
+    def _solo_lan(req, timeout=10.0):
+        if "192.168.1.50" in req.full_url:
+            return _FakeResponse(200, {"status": "alive"})
+        raise OSError("Sin internet")
+
+    monkeypatch.setattr(cliente_api.urllib.request, "urlopen", _solo_lan)
+    url2, ok2 = cliente_api.resolver_servidor_inicial(timeout_render=1.0, timeout_lan=1.0)
+    assert ok2 is True and url2 == "http://192.168.1.50:8000"
+
+    # 3. Ni Render ni LAN responden -> dispara diálogo de fallback (ok=False)
+    monkeypatch.setattr(configuracion, "_url_servidor_activa", None)
+    monkeypatch.setattr(
+        cliente_api.urllib.request,
+        "urlopen",
+        lambda req, timeout=10.0: (_ for _ in ()).throw(OSError("Sin red")),
+    )
+    _url3, ok3 = cliente_api.resolver_servidor_inicial(timeout_render=1.0, timeout_lan=1.0)
+    assert ok3 is False
 
 
 def test_descargar_archivo_sesion_ok_y_404(tmp_path, monkeypatch) -> None:

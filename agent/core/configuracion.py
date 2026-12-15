@@ -15,8 +15,9 @@ APP_USER_MODEL_ID: str = "UCB.EVIDENS.ClienteExamen.1.0"
 
 _PIN_DOCENTE_SHA256: str = "158a323a7ba44870f23d96f1516dd70aa48e9a72db4ebb026b0a89e212a208ab"
 
-DEFAULT_SERVER_URL: str = os.getenv("EVIDENS_SERVER_URL", "http://localhost:8000")
-DEFAULT_WS_URL: str = os.getenv("EVIDENS_WS_URL", "ws://localhost:8000")
+DEFAULT_SERVER_URL: str = os.getenv("EVIDENS_SERVER_URL", "https://evidens-api.onrender.com")
+DEFAULT_WS_URL: str = os.getenv("EVIDENS_WS_URL", "wss://evidens-api.onrender.com")
+_url_servidor_activa: str | None = None
 
 CHECKPOINT_INTERVAL_SEC: int = 3
 SERVER_POLL_INTERVAL_SEC: int = 5
@@ -75,30 +76,50 @@ def obtener_directorio_ejecutable() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def obtener_url_servidor() -> str:
-    """Lee server_url desde evidens_config.json junto al ejecutable o usa DEFAULT_SERVER_URL."""
+def _normalizar_url_servidor(url: str) -> str:
+    limpia = url.strip().rstrip("/")
+    if limpia and not limpia.startswith(("http://", "https://")):
+        return f"http://{limpia}"
+    return limpia
+
+
+def obtener_url_guardada() -> str | None:
+    """Lee server_url desde evidens_config.json junto al ejecutable si existe."""
     ruta_cfg = obtener_directorio_ejecutable() / "evidens_config.json"
-    if ruta_cfg.exists():
-        try:
-            datos = json.loads(ruta_cfg.read_text(encoding="utf-8"))
-            url = str(datos.get("server_url", "")).strip()
-            if url:
-                return url.rstrip("/")
-        except Exception:
-            pass
-    return DEFAULT_SERVER_URL.rstrip("/")
+    if not ruta_cfg.exists():
+        return None
+    try:
+        datos = json.loads(ruta_cfg.read_text(encoding="utf-8"))
+        url = _normalizar_url_servidor(str(datos.get("server_url", "")))
+        return url or None
+    except Exception:
+        return None
+
+
+def establecer_url_servidor_activa(nueva_url: str | None) -> str:
+    """Fija en memoria la URL activa resuelta al arrancar (Render o LAN)."""
+    global _url_servidor_activa
+    limpia = _normalizar_url_servidor(nueva_url or "")
+    _url_servidor_activa = limpia or None
+    return obtener_url_servidor()
+
+
+def obtener_url_servidor() -> str:
+    """Retorna la URL activa en memoria, la guardada en evidens_config.json o Render."""
+    if _url_servidor_activa:
+        return _url_servidor_activa
+    guardada = obtener_url_guardada()
+    return guardada if guardada else DEFAULT_SERVER_URL.rstrip("/")
 
 
 def guardar_url_servidor(nueva_url: str) -> str:
-    """Guarda server_url en evidens_config.json junto al ejecutable (útil con DHCP en LAN)."""
-    limpia = nueva_url.strip().rstrip("/")
+    """Guarda server_url en evidens_config.json junto al ejecutable y la activa en memoria."""
+    limpia = _normalizar_url_servidor(nueva_url)
     if not limpia:
         return obtener_url_servidor()
-    if not limpia.startswith(("http://", "https://")):
-        limpia = f"http://{limpia}"
     ruta_cfg = obtener_directorio_ejecutable() / "evidens_config.json"
     ruta_cfg.write_text(json.dumps({"server_url": limpia}, indent=2), encoding="utf-8")
-    return limpia
+    return establecer_url_servidor_activa(limpia)
 
 
 def _obtener_recurso_asset(nombre_archivo: str) -> Path | None:

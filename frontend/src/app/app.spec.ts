@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
 import { AuthService } from './core/services/auth.service';
+import { LoginComponent } from './features/auth/login.component';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -32,5 +33,20 @@ describe('App', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.brand-title')?.textContent).toContain('EVIDENS');
     expect(compiled.querySelector('.app-header')?.textContent).toContain('Cerrar sesión');
+  });
+
+  it('should render portable client download button on login screen', () => {
+    const fixture = TestBed.createComponent(LoginComponent);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const link = compiled.querySelector('a.portable-btn') as HTMLAnchorElement | null;
+    expect(link).not.toBeNull();
+    expect(link?.getAttribute('href')).toBe(
+      'https://github.com/WalterRochaSevilla/EVIDENS/releases/latest/download/EVIDENS_Cliente.exe',
+    );
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link?.hasAttribute('download')).toBe(true);
+    expect(compiled.textContent).toContain('Descargar Cliente Portable (.exe)');
+    expect(compiled.textContent).toContain('Solo para estaciones de estudiantes · Windows');
   });
 });
