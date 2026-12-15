@@ -18,10 +18,12 @@ _KEYEVENTF_KEYUP = 0x0002
 
 _user32 = ctypes.windll.user32
 _user32.IsWindowVisible.argtypes = [ctypes.wintypes.HWND]
+_user32.GetForegroundWindow.restype = ctypes.wintypes.HWND
 _user32.GetWindowThreadProcessId.argtypes = [ctypes.wintypes.HWND, ctypes.POINTER(ctypes.wintypes.DWORD)]
 _user32.GetWindowTextLengthW.argtypes = [ctypes.wintypes.HWND]
 _user32.GetWindowTextW.argtypes = [ctypes.wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int]
 _user32.ShowWindow.argtypes = [ctypes.wintypes.HWND, ctypes.c_int]
+_user32.BringWindowToTop.argtypes = [ctypes.wintypes.HWND]
 _user32.SetForegroundWindow.argtypes = [ctypes.wintypes.HWND]
 _user32.PostMessageW.argtypes = [ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM]
 
@@ -30,18 +32,28 @@ def _es_pt(nombre: str) -> bool:
     return any(k in (nombre or "").lower() for k in PACKET_TRACER_PROCESS_KEYWORDS)
 
 
-def _extraer_titulo_si_es_pt(hwnd: int) -> str | None:
-    if not _user32.IsWindowVisible(hwnd):
-        return None
+def _obtener_proceso_hwnd(hwnd: int) -> str:
+    """Devuelve el nombre del proceso (en minúsculas) propietario del HWND dado."""
+    if not hwnd:
+        return ""
     pid = ctypes.wintypes.DWORD()
     _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     if not pid.value:
-        return None
+        return ""
     try:
-        proc = psutil.Process(pid.value).name().lower()
+        return psutil.Process(pid.value).name().lower()
     except (psutil.NoSuchProcess, psutil.AccessDenied):
-        return None
-    if not _es_pt(proc):
+        return ""
+
+
+def ventana_activa_es_packet_tracer() -> bool:
+    """Verifica con Win32 (GetForegroundWindow + PID) que el foco pertenezca a Packet Tracer."""
+    hwnd_activo = int(_user32.GetForegroundWindow() or 0)
+    return _es_pt(_obtener_proceso_hwnd(hwnd_activo))
+
+
+def _extraer_titulo_si_es_pt(hwnd: int) -> str | None:
+    if not _user32.IsWindowVisible(hwnd) or not _es_pt(_obtener_proceso_hwnd(hwnd)):
         return None
     largo = _user32.GetWindowTextLengthW(hwnd)
     if largo <= 0:
@@ -71,64 +83,75 @@ def packet_tracer_esta_abierto() -> bool:
     return bool(_buscar_ventanas_packet_tracer())
 
 
-def _enviar_ctrl_s() -> None:
-    user32 = ctypes.windll.user32
-    user32.keybd_event(_VK_CONTROL, 0, 0, 0)
-    user32.keybd_event(_VK_S, 0, 0, 0)
-    time.sleep(0.08)
-    user32.keybd_event(_VK_S, 0, _KEYEVENTF_KEYUP, 0)
-    user32.keybd_event(_VK_CONTROL, 0, _KEYEVENTF_KEYUP, 0)
-
-
-def _enviar_enter() -> None:
-    user32 = ctypes.windll.user32
-    user32.keybd_event(_VK_RETURN, 0, 0, 0)
-    time.sleep(0.06)
-    user32.keybd_event(_VK_RETURN, 0, _KEYEVENTF_KEYUP, 0)
-
-
-def _hay_packet_tracer_activo() -> bool:
-    for p in psutil.process_iter(["name"]):
-        if _es_pt(p.info.get("name") or ""):
+def _enfocar_packet_tracer(hwnd: int, intentos: int = 3, pausa: float = 0.3) -> bool:
+    """Intenta traer Packet Tracer al frente hasta N veces y confirma el foco real."""
+    for _ in range(intentos):
+        _user32.ShowWindow(hwnd, _SW_RESTORE)
+        _user32.BringWindowToTop(hwnd)
+        _user32.SetForegroundWindow(hwnd)
+        time.sleep(pausa)
+        if ventana_activa_es_packet_tracer():
             return True
     return False
 
 
+def _enviar_ctrl_s() -> None:
+    _user32.keybd_event(_VK_CONTROL, 0, 0, 0)
+    _user32.keybd_event(_VK_S, 0, 0, 0)
+    time.sleep(0.08)
+    _user32.keybd_event(_VK_S, 0, _KEYEVENTF_KEYUP, 0)
+    _user32.keybd_event(_VK_CONTROL, 0, _KEYEVENTF_KEYUP, 0)
+
+
+def _enviar_enter() -> None:
+    _user32.keybd_event(_VK_RETURN, 0, 0, 0)
+    time.sleep(0.06)
+    _user32.keybd_event(_VK_RETURN, 0, _KEYEVENTF_KEYUP, 0)
+
+
+def _hay_packet_tracer_activo() -> bool:
+    return any(_es_pt(p.info.get("name") or "") for p in psutil.process_iter(["name"]))
+
+
+def _esperar_escritura_pkt(ruta_pkt: Path | None, mtime_inicial: float) -> None:
+    if not ruta_pkt:
+        return
+    for _ in range(10):
+        time.sleep(0.2)
+        if ruta_pkt.exists() and ruta_pkt.stat().st_mtime > mtime_inicial:
+            return
+
+
+def _cerrar_y_confirmar_si_enfocado(hwnd_principal: int) -> None:
+    _user32.PostMessageW(hwnd_principal, _WM_CLOSE, 0, 0)
+    time.sleep(0.7)
+    if _hay_packet_tracer_activo() and ventana_activa_es_packet_tracer():
+        _enviar_enter()
+        for _ in range(10):
+            time.sleep(0.25)
+            if not _hay_packet_tracer_activo():
+                return
+
+
 def guardar_y_cerrar_packet_tracer(ruta_pkt: Path | None = None) -> bool:
-    """Enfoca Packet Tracer, ejecuta Ctrl+S, espera el guardado y cierra la aplicación."""
+    """Enfoca Packet Tracer verificando foco real, ejecuta Ctrl+S y cierra de forma segura."""
     ventanas = _buscar_ventanas_packet_tracer()
     if not ventanas:
         return False
 
-    user32 = ctypes.windll.user32
     hwnd_principal = next(
         (h for h, t in ventanas if "cisco packet tracer" in t.lower()), ventanas[0][0]
     )
     mtime_inicial = ruta_pkt.stat().st_mtime if (ruta_pkt and ruta_pkt.exists()) else 0.0
 
     try:
-        user32.ShowWindow(hwnd_principal, _SW_RESTORE)
-        user32.SetForegroundWindow(hwnd_principal)
-        time.sleep(0.25)
+        if not _enfocar_packet_tracer(hwnd_principal):
+            return False
+        if not ventana_activa_es_packet_tracer():
+            return False
         _enviar_ctrl_s()
-
-        # Esperar hasta 2 segundos a que el archivo .pkt se escriba en disco
-        for _ in range(10):
-            time.sleep(0.2)
-            if ruta_pkt and ruta_pkt.exists() and ruta_pkt.stat().st_mtime > mtime_inicial:
-                break
-
-        # Solicitar cierre ordenado de Packet Tracer
-        user32.PostMessageW(hwnd_principal, _WM_CLOSE, 0, 0)
-        time.sleep(0.7)
-
-        # Si apareció el diálogo "¿Desea guardar los cambios?", confirmar con Enter
-        if _hay_packet_tracer_activo():
-            _enviar_enter()
-            for _ in range(10):
-                time.sleep(0.25)
-                if not _hay_packet_tracer_activo():
-                    break
+        _esperar_escritura_pkt(ruta_pkt, mtime_inicial)
+        _cerrar_y_confirmar_si_enfocado(hwnd_principal)
         return True
     except Exception:
         return False

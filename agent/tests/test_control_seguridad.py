@@ -3,7 +3,7 @@
 import types
 from pathlib import Path
 
-from control import administrador_hosts, monitor_procesos, monitor_usb, validador_mac
+from control import administrador_hosts, gestor_pkt, monitor_procesos, monitor_usb, validador_mac
 
 
 def test_bloqueo_y_restauracion_hosts_idempotente(tmp_path: Path, monkeypatch) -> None:
@@ -79,3 +79,74 @@ def test_monitor_procesos_no_duplica_multiples_instancias(monkeypatch) -> None:
     ]
     # En la siguiente pasada siguen activos, no deben volver a disparar
     assert mon.detectar_procesos_prohibidos() == []
+
+
+def test_gestor_pkt_aborta_ctrl_s_si_foco_no_es_packet_tracer(monkeypatch) -> None:
+    pausas: list[float] = []
+    acciones_teclado: list[str] = []
+    intentos_foco = {"n": 0}
+
+    class _FakeUser32:
+        def ShowWindow(self, _h: int, _cmd: int) -> int:
+            return 1
+
+        def BringWindowToTop(self, _h: int) -> int:
+            return 1
+
+        def SetForegroundWindow(self, _h: int) -> int:
+            intentos_foco["n"] += 1
+            return 0
+
+        def GetForegroundWindow(self) -> int:
+            return 999
+
+        def PostMessageW(self, *_args: object) -> int:
+            return 1
+
+    monkeypatch.setattr(gestor_pkt, "_user32", _FakeUser32())
+    monkeypatch.setattr(gestor_pkt, "_buscar_ventanas_packet_tracer", lambda: [(123, "Cisco Packet Tracer")])
+    monkeypatch.setattr(gestor_pkt, "_obtener_proceso_hwnd", lambda _h: "brave.exe")
+    monkeypatch.setattr(gestor_pkt.time, "sleep", lambda s: pausas.append(s))
+    monkeypatch.setattr(gestor_pkt, "_enviar_ctrl_s", lambda: acciones_teclado.append("CTRL+S"))
+    monkeypatch.setattr(gestor_pkt, "_enviar_enter", lambda: acciones_teclado.append("ENTER"))
+
+    assert gestor_pkt.guardar_y_cerrar_packet_tracer() is False
+    assert intentos_foco["n"] == 3
+    assert pausas == [0.3, 0.3, 0.3]
+    assert acciones_teclado == []
+
+
+def test_gestor_pkt_envia_ctrl_s_solo_con_foco_en_packet_tracer(monkeypatch) -> None:
+    acciones_teclado: list[str] = []
+    foco_llamadas = {"n": 0}
+
+    class _FakeUser32:
+        def ShowWindow(self, _h: int, _cmd: int) -> int:
+            return 1
+
+        def BringWindowToTop(self, _h: int) -> int:
+            return 1
+
+        def SetForegroundWindow(self, _h: int) -> int:
+            return 1
+
+        def GetForegroundWindow(self) -> int:
+            foco_llamadas["n"] += 1
+            return 123 if foco_llamadas["n"] in (2, 3) else 999
+
+        def PostMessageW(self, *_args: object) -> int:
+            return 1
+
+    monkeypatch.setattr(gestor_pkt, "_user32", _FakeUser32())
+    monkeypatch.setattr(gestor_pkt, "_buscar_ventanas_packet_tracer", lambda: [(123, "Cisco Packet Tracer")])
+    monkeypatch.setattr(
+        gestor_pkt, "_obtener_proceso_hwnd", lambda h: "packettracer.exe" if h == 123 else "brave.exe"
+    )
+    monkeypatch.setattr(gestor_pkt.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(gestor_pkt, "_hay_packet_tracer_activo", lambda: True)
+    monkeypatch.setattr(gestor_pkt, "_enviar_ctrl_s", lambda: acciones_teclado.append("CTRL+S"))
+    monkeypatch.setattr(gestor_pkt, "_enviar_enter", lambda: acciones_teclado.append("ENTER"))
+
+    assert gestor_pkt.guardar_y_cerrar_packet_tracer() is True
+    # Solo se envió Ctrl+S cuando tenía foco en Packet Tracer; Enter se omitió al perder foco
+    assert acciones_teclado == ["CTRL+S"]
