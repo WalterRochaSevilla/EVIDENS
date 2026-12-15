@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "EVIDENS"
     environment: str = "development"
-    secret_key: str
+    secret_key: str = ""
     jwt_secret_key: str = ""
     jwt_expire_minutes: int = 480
     database_url: str

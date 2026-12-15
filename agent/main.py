@@ -17,6 +17,7 @@ from control.monitor_procesos import MonitorProcesosRemotos
 from control.monitor_usb import MonitorUSB
 from control.validador_mac import obtener_mac_principal
 from core.cliente_api import consultar_orden_asincrona, descargar_archivo_sesion, enviar_alerta_asincrona, subir_evidencia_multipart, validar_token_asincrono
+from core.cliente_ws import ClienteWebSocketEstacion
 from core.configuracion import BUFFER_VIDEO_SECONDS, CHECKPOINT_INTERVAL_SEC, INACTIVITY_ALERT_SECONDS, SERVER_POLL_INTERVAL_SEC, obtener_directorio_base_evidencias
 from core.recuperacion import anexar_eventos_jsonl, calcular_rutas_estudiante, cargar_sesion_interrumpida, consolidar_y_empaquetar_entrega, guardar_checkpoint_estado, limpiar_marca_sesion_activa, limpiar_nombre_carpeta, listar_archivos_pkt, preparar_carpetas_estudiante
 from ui.ventanas_tk import InterfazFases
@@ -40,6 +41,7 @@ class OrquestadorAgente:
         self.alertas_ventana: list[dict[str, Any]] = []
         self.historial_ventanas: list[dict[str, Any]] = []
         self.cierres_forzados: list[str] = []
+        self.cliente_ws: ClienteWebSocketEstacion | None = None
         self._ultima_alerta_key, self._ticks_transcurridos, self._sondeo_activo = "", 0, False
         self._ultimo_actividad_ts, self._inactividad_notificada, self._pt_visto_abierto = time.time(), False, False
         self.app.configurar_salida_forzada(self._salir); self.app.protocol("WM_DELETE_WINDOW", self._al_intentar_cerrar_ventana)
@@ -57,7 +59,8 @@ class OrquestadorAgente:
         clip = self.buffer_video.volcar_clip(self.carpeta_estudiante / "clips", motivo) if volcar else None
         alerta = {"timestamp": round(time.time(), 2), "hora": time.strftime("%H:%M:%S"), "termino_detectado": motivo, "ventana": ventana, "proceso": proceso, "clip_evidencia": clip or "sin_clip"}
         self.alertas_ventana.append(alerta)
-        enviar_alerta_asincrona(self.token_actual, alerta)
+        if not (self.cliente_ws and self.cliente_ws.enviar_alerta(alerta)):
+            enviar_alerta_asincrona(self.token_actual, alerta)
 
     def _registrar_ventana_activa(self, titulo: str, proceso: str) -> None:
         if not titulo and not proceso: return
@@ -75,6 +78,7 @@ class OrquestadorAgente:
         self.alertas_ventana, self.historial_ventanas = list(sesion.get("alertas_ventana", [])), list(sesion.get("historial_ventanas", []))
         self.buffer_video.clips_generados, self.cierres_forzados = list(sesion.get("clips", [])), list(sesion.get("cierres_forzados", []))
         self.cierres_forzados.append(f"Recuperación tras cierre abrupto ({time.strftime('%H:%M:%S')})")
+        self._iniciar_websocket_estacion()
         self._registrar_alerta("CIERRE_FORZADO_O_APAGON", "Sistema", "recuperacion", volcar=False)
         self._arrancar_examen_con_hora_fin(float(sesion.get("hora_fin", time.time() + 1800)), es_recuperacion=True)
 
@@ -97,10 +101,34 @@ class OrquestadorAgente:
         restantes = int(datos.get("remaining_seconds", int(datos.get("duration_minutes", 90)) * 60))
         self.carpeta_estudiante, self.carpeta_trabajo = calcular_rutas_estudiante(self.nombre_estudiante, self.nombre_sesion)
         detalles = f"Sesión     : {self.nombre_sesion}\nEstudiante : {self.nombre_estudiante}  |  Grupo: {datos.get('vlsm_group', '')}\nMAC Equipo : {self.mac_estacion}\n\n{datos.get('vlsm_content', '')}"
+        self._iniciar_websocket_estacion()
         if datos.get("enabled"):
             self._arrancar_examen_con_hora_fin(time.time() + restantes); return
         self.app.mostrar_fase_vlsm({"detalles": detalles}, lambda: self._arrancar_examen_con_hora_fin(time.time() + restantes))
         self.app.after(2500, self._sondear_habilitacion_vlsm)
+
+    def _iniciar_websocket_estacion(self) -> None:
+        if self.cliente_ws is not None:
+            self.cliente_ws.detener()
+        self.cliente_ws = ClienteWebSocketEstacion(
+            self.token_actual,
+            lambda orden: self.app.after(0, lambda: self._aplicar_orden_remota(orden)),
+        )
+        self.cliente_ws.iniciar()
+
+    def _aplicar_orden_remota(self, orden: dict[str, Any] | None) -> None:
+        if not orden: return
+        if self.app.en_espera_vlsm and orden.get("habilitado"):
+            restantes = int(orden.get("remaining_seconds", orden.get("duracion_segundos", 5400)))
+            self._arrancar_examen_con_hora_fin(time.time() + restantes); return
+        if not self.app.examen_activo: return
+        if "remaining_seconds" in orden:
+            nueva_fin = time.time() + max(0, int(orden["remaining_seconds"]))
+            if abs(nueva_fin - self.app.hora_fin) > 4: self.app.sincronizar_hora_fin(nueva_fin)
+        elif orden.get("delta_segundos"):
+            self.app.ajustar_tiempo(int(orden["delta_segundos"]))
+        estado = str(orden.get("accion", "")).upper()
+        if estado in ("FINALIZADO_POR_DOCENTE", "ANULADO_POR_DOCENTE"): self.app.disparar_finalizacion(estado)
 
     def _lanzar_consulta_asincrona(self, callback: Any) -> None:
         if self._sondeo_activo: return
@@ -113,11 +141,12 @@ class OrquestadorAgente:
 
     def _sondear_habilitacion_vlsm(self) -> None:
         if not self.app.en_espera_vlsm: return
+        if self.cliente_ws and self.cliente_ws.esta_conectado:
+            self.app.after(4000, self._sondear_habilitacion_vlsm); return
         def _al_responder(orden: dict[str, Any] | None) -> None:
             if not self.app.en_espera_vlsm: return
             if orden and orden.get("habilitado"):
-                restantes = int(orden.get("remaining_seconds", orden.get("duracion_segundos", 5400)))
-                self._arrancar_examen_con_hora_fin(time.time() + restantes); return
+                self._aplicar_orden_remota(orden); return
             self.app.after(2500, self._sondear_habilitacion_vlsm)
         self._lanzar_consulta_asincrona(_al_responder)
 
@@ -199,17 +228,9 @@ class OrquestadorAgente:
             self._registrar_alerta("INACTIVIDAD_PROLONGADA", f"Más de {INACTIVITY_ALERT_SECONDS // 60} min sin comandos", "monitor_actividad", volcar=False)
 
     def _procesar_ordenes_remotas(self) -> None:
-        def _aplicar(orden: dict[str, Any] | None) -> None:
-            if not orden or not self.app.examen_activo: return
-            if "remaining_seconds" in orden:
-                nueva_fin = time.time() + max(0, int(orden["remaining_seconds"]))
-                if abs(nueva_fin - self.app.hora_fin) > 4:
-                    self.app.sincronizar_hora_fin(nueva_fin)
-            elif orden.get("delta_segundos"):
-                self.app.ajustar_tiempo(int(orden["delta_segundos"]))
-            estado = str(orden.get("accion", "")).upper()
-            if estado in ("FINALIZADO_POR_DOCENTE", "ANULADO_POR_DOCENTE"): self.app.disparar_finalizacion(estado)
-        self._lanzar_consulta_asincrona(_aplicar)
+        if self.cliente_ws and self.cliente_ws.esta_conectado:
+            return
+        self._lanzar_consulta_asincrona(self._aplicar_orden_remota)
 
     def _guardar_checkpoint(self, estado_cierre: str) -> None:
         nuevos = self.recolector.extraer_eventos_nuevos()
@@ -219,6 +240,7 @@ class OrquestadorAgente:
         guardar_checkpoint_estado({"estado": estado_cierre, "sesion": self.nombre_sesion, "estudiante": self.nombre_estudiante, "token": self.token_actual, "carpeta_salida": str(self.carpeta_estudiante), "hora_fin": self.app.hora_fin, "alertas_ventana": self.alertas_ventana, "historial_ventanas": self.historial_ventanas, "clips": self.buffer_video.clips_generados, "cierres_forzados": self.cierres_forzados})
 
     def _finalizar_examen(self, motivo_cierre: str = "FINALIZADO") -> None:
+        if self.cliente_ws is not None: self.cliente_ws.detener()
         self.buffer_video.capturar_cuadro(); guardar_y_cerrar_packet_tracer(self.ruta_pkt_asignado); self.buffer_video.capturar_cuadro()
         self.recolector.detener(); restaurar_hosts(); self._resolver_portapapeles_seguro()
         archivos_pkt = listar_archivos_pkt(self.carpeta_estudiante)
@@ -237,6 +259,7 @@ class OrquestadorAgente:
         self._salir()
 
     def _salir(self) -> None:
+        if self.cliente_ws is not None: self.cliente_ws.detener()
         self.recolector.detener(); restaurar_hosts(); self.app.destroy()
 
 def main() -> None:

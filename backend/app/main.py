@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.routers import auth, evidence, sessions, tokens
+from app.routers import auth, evidence, monitor_ws, sessions, tokens
 
 app = FastAPI(
     title=f"{settings.app_name} API",
@@ -27,6 +27,7 @@ app.include_router(auth.router)
 app.include_router(sessions.router)
 app.include_router(tokens.router)
 app.include_router(evidence.router)
+app.include_router(monitor_ws.router)
 
 
 @app.get("/ping", tags=["Sistema"])

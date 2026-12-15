@@ -5,7 +5,7 @@ import json
 import urllib.error
 from typing import Any
 
-from core import cliente_api, configuracion
+from core import cliente_api, cliente_ws, configuracion
 
 
 class _FakeResponse:
@@ -179,3 +179,14 @@ def test_subir_evidencia_multipart_reintenta_3_veces_con_pausas(tmp_path, monkey
     assert ok2 is False
     assert "3 intentos" in msg2
     assert ruta_json.exists()
+
+
+def test_construir_url_ws_estacion_http_y_https(monkeypatch) -> None:
+    monkeypatch.setattr(cliente_ws, "obtener_url_servidor", lambda: "http://localhost:8000")
+    assert cliente_ws.construir_url_ws_estacion("TOK1") == "ws://localhost:8000/ws/monitor/station/TOK1"
+
+    monkeypatch.setattr(cliente_ws, "obtener_url_servidor", lambda: "https://evidens-api.onrender.com")
+    assert (
+        cliente_ws.construir_url_ws_estacion("TOK1")
+        == "wss://evidens-api.onrender.com/ws/monitor/station/TOK1"
+    )

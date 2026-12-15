@@ -43,7 +43,11 @@ export class ExamSessionService {
   private readonly errorSignal = signal<string | null>(null);
   private readonly busySignal = signal<boolean>(false);
   private readonly remainingSecondsSignal = signal<number>(0);
+  private readonly wsConnectedSignal = signal<boolean>(false);
   private sessionEndsAtMs = 0;
+  private monitorSocket: WebSocket | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private monitoredSessionId: number | null = null;
 
   readonly activeSession = this.activeSessionSignal.asReadonly();
   readonly finishedSessions = this.finishedSessionsSignal.asReadonly();
@@ -51,6 +55,7 @@ export class ExamSessionService {
   readonly evidenceGroups = this.evidenceGroupsSignal.asReadonly();
   readonly error = this.errorSignal.asReadonly();
   readonly busy = this.busySignal.asReadonly();
+  readonly wsConnected = this.wsConnectedSignal.asReadonly();
   readonly remainingSeconds = this.remainingSecondsSignal.asReadonly();
   readonly formattedCountdown = computed(() => {
     const total = Math.max(0, this.remainingSecondsSignal());
@@ -100,6 +105,68 @@ export class ExamSessionService {
     const base = `${this.evidenceUrl}/${evidenceId}/download/${kind}`;
     const jwt = this.auth.token();
     return jwt ? `${base}?token=${encodeURIComponent(jwt)}` : base;
+  }
+
+  buildMonitorWsUrl(sessionId: number): string {
+    const wsBase = environment.apiUrl.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+    const jwt = this.auth.token() ?? '';
+    return `${wsBase}/ws/monitor/teacher/${sessionId}?token=${encodeURIComponent(jwt)}`;
+  }
+
+  connectMonitorSocket(sessionId: number): void {
+    if (typeof WebSocket === 'undefined' || !this.auth.token()) return;
+    if (this.monitoredSessionId === sessionId && this.monitorSocket) return;
+    this.disconnectMonitorSocket();
+    this.monitoredSessionId = sessionId;
+    this.openSocket(sessionId);
+  }
+
+  disconnectMonitorSocket(): void {
+    this.monitoredSessionId = null;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.monitorSocket) {
+      this.monitorSocket.onclose = null;
+      this.monitorSocket.close();
+      this.monitorSocket = null;
+    }
+    this.wsConnectedSignal.set(false);
+  }
+
+  private openSocket(sessionId: number): void {
+    try {
+      const ws = new WebSocket(this.buildMonitorWsUrl(sessionId));
+      this.monitorSocket = ws;
+      ws.onopen = () => this.wsConnectedSignal.set(true);
+      ws.onmessage = (evt) => this.handleWsMessage(sessionId, String(evt.data ?? ''));
+      ws.onerror = () => ws.close();
+      ws.onclose = () => {
+        this.wsConnectedSignal.set(false);
+        this.monitorSocket = null;
+        if (this.monitoredSessionId === sessionId) {
+          this.reconnectTimer = setTimeout(() => this.openSocket(sessionId), 4000);
+        }
+      };
+    } catch {
+      this.wsConnectedSignal.set(false);
+    }
+  }
+
+  private handleWsMessage(sessionId: number, raw: string): void {
+    try {
+      const msg = JSON.parse(raw) as { type?: string };
+      if (msg.type === 'session_updated') {
+        this.loadActiveSession();
+        return;
+      }
+      if (msg.type && msg.type !== 'pong') {
+        this.loadStations(sessionId);
+      }
+    } catch {
+      this.loadStations(sessionId);
+    }
   }
 
   createSession(payload: CreateSessionPayload, files?: SessionUploadFiles): void {

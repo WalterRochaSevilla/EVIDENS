@@ -29,6 +29,8 @@ def compilar() -> None:
         f"{carpeta_assets};assets",
         "--collect-binaries",
         "imageio_ffmpeg",
+        "--collect-submodules",
+        "websockets",
         str(ruta_main),
     ]
 

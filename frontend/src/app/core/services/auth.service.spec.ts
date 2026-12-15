@@ -42,6 +42,7 @@ describe('AuthService and authInterceptor', () => {
     expect(sessions.getDownloadUrl(10, 'video')).toBe(
       `${environment.apiUrl}/api/v1/evidence/10/download/video?token=jwt-real-token-123`
     );
+    expect(sessions.buildMonitorWsUrl(7)).toContain('/ws/monitor/teacher/7?token=jwt-real-token-123');
 
     http.get(`${environment.apiUrl}/api/v1/sessions/active`).subscribe();
     const apiReq = httpMock.expectOne(`${environment.apiUrl}/api/v1/sessions/active`);

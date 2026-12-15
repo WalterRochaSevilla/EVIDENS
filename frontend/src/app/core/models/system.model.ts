@@ -53,6 +53,7 @@ export interface StationSummary {
   validated_at: string | null;
   enabled_at: string | null;
   status?: StationStatus;
+  is_online?: boolean;
   alert_count?: number;
   alerts?: StationAlertItem[];
   has_evidence?: boolean;

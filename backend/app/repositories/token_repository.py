@@ -50,7 +50,11 @@ async def get_token_by_code(db: AsyncSession, station_token: str) -> ExamToken |
 async def get_token_by_id(db: AsyncSession, token_id: int) -> ExamToken | None:
     stmt = (
         select(ExamToken)
-        .options(selectinload(ExamToken.student), selectinload(ExamToken.evidence))
+        .options(
+            selectinload(ExamToken.student),
+            selectinload(ExamToken.evidence),
+            selectinload(ExamToken.session),
+        )
         .where(ExamToken.id == token_id)
     )
     return (await db.execute(stmt)).scalar_one_or_none()

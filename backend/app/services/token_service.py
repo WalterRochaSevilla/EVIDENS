@@ -20,6 +20,7 @@ from app.schemas.session import (
     TokenValidateResponse,
 )
 from app.services import monitor_state, session_service
+from app.services.ws_manager import ws_manager
 
 _ALFABETO_TOKEN = string.ascii_uppercase + string.digits
 _MAPA_ACENTOS = str.maketrans("áéíóúüñÁÉÍÓÚÜÑ", "aeiouunAEIOUUN")
@@ -84,6 +85,7 @@ def _token_a_resumen(tok: ExamToken) -> StationSummaryResponse:
         validated_at=tok.validated_at,
         enabled_at=tok.enabled_at,
         status=estado,
+        is_online=monitor_state.is_station_online(tok.token, estado),
         alert_count=len(alertas),
         alerts=alertas,
         has_evidence=ev is not None,
@@ -141,6 +143,10 @@ async def validate_student_token(
             ),
         )
 
+    monitor_state.record_heartbeat(tok.token)
+    await ws_manager.broadcast_to_teachers(
+        activa.id, {"type": "station_joined", "station_token": tok.token}
+    )
     return TokenValidateResponse(
         valid=True,
         session_id=activa.id,
@@ -171,6 +177,13 @@ async def enable_station(db: AsyncSession, token_id: int) -> StationSummaryRespo
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
     tok.enabled_at = datetime.now(timezone.utc)
     await token_repository.save_token(db, tok)
+    restantes = session_service.calcular_segundos_restantes(tok.session) if tok.session else 5400
+    await ws_manager.push_to_station(
+        tok.token, {"type": "control", "habilitado": True, "remaining_seconds": restantes}
+    )
+    await ws_manager.broadcast_to_teachers(
+        tok.session_id, {"type": "station_updated", "token_id": tok.id}
+    )
     return _token_a_resumen(tok)
 
 
@@ -178,6 +191,7 @@ async def get_station_control(db: AsyncSession, station_token: str) -> StationCo
     tok = await token_repository.get_token_by_code(db, station_token)
     if tok is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_TOKEN_NO_REGISTRADO)
+    monitor_state.record_heartbeat(tok.token)
     cfg = (tok.session.config if tok.session else None) or {}
     duracion_seg = int(cfg.get("duration_minutes", 90)) * 60
     restantes = session_service.calcular_segundos_restantes(tok.session) if tok.session else duracion_seg
@@ -198,7 +212,11 @@ async def register_station_alert(
     tok = await token_repository.get_token_by_code(db, station_token)
     if tok is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_TOKEN_NO_REGISTRADO)
-    monitor_state.record_alert(tok.token, alert.model_dump())
+    alerta_dict = alert.model_dump()
+    monitor_state.record_alert(tok.token, alerta_dict)
+    await ws_manager.broadcast_to_teachers(
+        tok.session_id, {"type": "alert", "station_token": tok.token, "alert": alerta_dict}
+    )
     return {"status": "ok"}
 
 
@@ -209,6 +227,10 @@ async def send_station_action(
     if tok is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
     monitor_state.queue_station_action(tok.token, action)
+    await ws_manager.push_to_station(tok.token, {"type": "control", "accion": action})
+    await ws_manager.broadcast_to_teachers(
+        tok.session_id, {"type": "station_updated", "token_id": tok.id}
+    )
     return _token_a_resumen(tok)
 
 

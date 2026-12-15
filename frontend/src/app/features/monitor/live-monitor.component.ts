@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
@@ -76,10 +76,16 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
       </section>
 
       <div class="stats-strip">
+        <span class="ev-badge" [class.ev-badge-ok]="sessionService.wsConnected()" [class.ev-badge-neutral]="!sessionService.wsConnected()">
+          {{ sessionService.wsConnected() ? '● En vivo (WS)' : '↻ Respaldo HTTP' }}
+        </span>
         <span class="ev-badge ev-badge-neutral">Conectadas: {{ sessionService.stations().length }}</span>
         <span class="ev-badge ev-badge-warn">Esperando VLSM: {{ pendingCount() }}</span>
         <span class="ev-badge ev-badge-ok">En examen: {{ activeCount() }}</span>
         <span class="ev-badge ev-badge-neutral">Entregadas: {{ finishedCount() }}</span>
+        @if (offlineCount() > 0) {
+          <span class="ev-badge offline-chip">○ Desconectadas: {{ offlineCount() }}</span>
+        }
         @if (alertStationsCount() > 0) {
           <span class="ev-badge alert-chip">⚠ Con alertas: {{ alertStationsCount() }}</span>
         }
@@ -108,6 +114,7 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
                 type="button"
                 class="ev-card station-card"
                 [class.card-alert]="(st.alert_count || 0) > 0 && st.status !== 'finished'"
+                [class.card-offline]="st.is_online === false && st.status !== 'finished' && !st.has_evidence && st.status !== 'annulled'"
                 [class.card-done]="st.status === 'finished' || st.has_evidence"
                 [class.card-selected]="selectedTokenId() === st.token_id"
                 (click)="selectedTokenId.set(st.token_id)"
@@ -124,6 +131,8 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
                     <span class="ev-badge alert-chip">Anulado</span>
                   } @else if (st.status === 'finished' || st.has_evidence) {
                     <span class="ev-badge ev-badge-neutral">● Entregado</span>
+                  } @else if (st.is_online === false) {
+                    <span class="ev-badge offline-chip">○ Desconectado</span>
                   } @else if (st.enabled_at) {
                     <span class="ev-badge ev-badge-ok">● Habilitado</span>
                   } @else {
@@ -183,6 +192,7 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
     .view-switch { display: flex; gap: 0.3rem; flex-wrap: wrap; }
     .stats-strip { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
     .alert-chip { background: var(--ev-danger-bg); color: var(--ev-danger); border: 1px solid var(--ev-danger-border); }
+    .offline-chip { background: var(--ev-hover); color: var(--ev-muted); border: 1px dashed var(--ev-border-strong); }
     .notice-bar {
       display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;
       padding: 0.75rem 1rem; margin-bottom: 1rem; border-radius: 8px;
@@ -201,6 +211,7 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
     .station-card:hover { border-color: var(--ev-accent); }
     .card-info { min-width: 0; }
     .card-alert { border-color: var(--ev-danger); background: var(--ev-danger-bg); }
+    .card-offline { border-style: dashed; border-color: #64748b; opacity: 0.82; }
     .card-done { opacity: 0.72; background: var(--ev-surface-alt); }
     .card-selected { box-shadow: 0 0 0 2px var(--ev-accent); border-color: var(--ev-accent); }
     .row-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
@@ -236,17 +247,41 @@ export class LiveMonitorComponent implements OnInit, OnDestroy {
   protected readonly alertStationsCount = computed(
     () => this.sessionService.stations().filter((s) => (s.alert_count || 0) > 0).length
   );
+  protected readonly offlineCount = computed(
+    () =>
+      this.sessionService
+        .stations()
+        .filter((s) => s.is_online === false && s.status !== 'finished' && !s.has_evidence && s.status !== 'annulled')
+        .length
+  );
+
+  constructor() {
+    effect(() => {
+      const active = this.sessionService.activeSession();
+      if (active) {
+        this.sessionService.connectMonitorSocket(active.id);
+      } else {
+        this.sessionService.disconnectMonitorSocket();
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.sessionService.loadActiveSession();
+    let ticks = 0;
     this.pollHandle = setInterval(() => {
       const active = this.sessionService.activeSession();
-      if (active) this.sessionService.loadStations(active.id);
+      if (!active) return;
+      ticks += 1;
+      if (!this.sessionService.wsConnected() || ticks % 5 === 0) {
+        this.sessionService.loadStations(active.id);
+      }
     }, 3000);
   }
 
   ngOnDestroy(): void {
     if (this.pollHandle) clearInterval(this.pollHandle);
+    this.sessionService.disconnectMonitorSocket();
   }
 
   protected applyGlobalTime(sessionId: number, sign: 1 | -1): void {

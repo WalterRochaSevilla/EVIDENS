@@ -14,6 +14,7 @@ from app.models.evidence_package import EvidencePackage
 from app.repositories import evidence_repository, token_repository
 from app.schemas.evidence import EvidenceItemResponse, SessionEvidenceGroupResponse
 from app.services import monitor_state, storage_service
+from app.services.ws_manager import ws_manager
 
 
 def _slug(texto: str) -> str:
@@ -150,6 +151,9 @@ async def upload_evidence_package(
     )
     meta = keylog.get("metadata") if isinstance(keylog.get("metadata"), dict) else {}
     monitor_state.mark_station_closed(tok.token, str(meta.get("estado_sesion", "FINALIZADO")))
+    await ws_manager.broadcast_to_teachers(
+        tok.session_id, {"type": "evidence_uploaded", "token_id": tok.id}
+    )
     completa = await evidence_repository.get_by_id(db, guardada.id)
     return _evidencia_a_schema(completa or guardada)
 

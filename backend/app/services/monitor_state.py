@@ -1,7 +1,10 @@
-"""Estado en memoria para alertas en vivo, órdenes remotas y ajustes de tiempo por estación."""
+"""Estado en memoria para heartbeats, alertas en vivo, órdenes remotas y estado Offline."""
 
+import time
 from dataclasses import dataclass, field
 from typing import Any
+
+HEARTBEAT_TIMEOUT_SECONDS = 25.0
 
 
 @dataclass
@@ -10,6 +13,7 @@ class _StationLiveState:
     pending_delta_sec: int = 0
     pending_action: str = ""
     closed_status: str = ""  # "finished" | "annulled"
+    last_heartbeat_at: float = 0.0
 
 
 _LIVE_STATES: dict[str, _StationLiveState] = {}
@@ -22,8 +26,37 @@ def _get_or_create(station_token: str) -> _StationLiveState:
     return _LIVE_STATES[key]
 
 
+def record_heartbeat(station_token: str, now: float | None = None) -> bool:
+    """Registra latido reciente y devuelve True si la estación acababa de estar Offline."""
+    state = _get_or_create(station_token)
+    ts = time.time() if now is None else now
+    was_offline = state.last_heartbeat_at <= 0 or (ts - state.last_heartbeat_at) > HEARTBEAT_TIMEOUT_SECONDS
+    state.last_heartbeat_at = ts
+    return was_offline
+
+
+def mark_disconnected(station_token: str) -> None:
+    state = _LIVE_STATES.get(station_token.strip().upper())
+    if state is not None:
+        state.last_heartbeat_at = 0.0
+
+
+def is_station_online(
+    station_token: str, status: str, now: float | None = None
+) -> bool:
+    """Retorna False si pasan > 25 s sin señal en estaciones activas o esperando VLSM."""
+    if status in ("finished", "annulled"):
+        return False
+    state = _LIVE_STATES.get(station_token.strip().upper())
+    if state is None or state.last_heartbeat_at <= 0:
+        return False
+    ts = time.time() if now is None else now
+    return (ts - state.last_heartbeat_at) <= HEARTBEAT_TIMEOUT_SECONDS
+
+
 def record_alert(station_token: str, alert: dict[str, Any]) -> None:
     state = _get_or_create(station_token)
+    state.last_heartbeat_at = time.time()
     state.alerts.append(alert)
     if len(state.alerts) > 200:
         state.alerts = state.alerts[-200:]

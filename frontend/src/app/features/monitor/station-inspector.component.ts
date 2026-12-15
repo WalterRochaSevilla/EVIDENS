@@ -32,6 +32,8 @@ interface GroupedAlert {
           <span class="ev-badge ev-badge-danger">Examen anulado</span>
         } @else if (station().status === 'finished' || station().has_evidence) {
           <span class="ev-badge ev-badge-neutral">● Entregado / Finalizado</span>
+        } @else if (station().is_online === false) {
+          <span class="ev-badge ev-badge-offline">○ Desconectado (Offline)</span>
         } @else if (station().enabled_at) {
           <span class="ev-badge ev-badge-ok">● En examen (habilitado)</span>
         } @else {
@@ -95,6 +97,7 @@ interface GroupedAlert {
     .ok-clean { padding: 0.5rem 0.65rem; border-radius: 6px; background: var(--ev-surface-alt); }
     .status-row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
     .ev-badge-danger { background: var(--ev-danger-bg); color: var(--ev-danger); border: 1px solid var(--ev-danger-border); }
+    .ev-badge-offline { background: var(--ev-hover); color: var(--ev-muted); border: 1px dashed var(--ev-border-strong); }
     .alerts-box {
       padding: 0.7rem; border-radius: 7px;
       background: var(--ev-danger-bg); border: 1px solid var(--ev-danger-border);

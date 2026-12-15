@@ -14,6 +14,7 @@ from app.schemas.session import (
     VlsmGroupSchema,
 )
 from app.services import monitor_state
+from app.services.ws_manager import ws_manager
 
 
 def calcular_segundos_restantes(session: ExamSession) -> int:
@@ -107,4 +108,12 @@ async def adjust_session_time(
     guardada = await session_repository.save_session(db, session)
     tokens = await token_repository.list_tokens_by_session(db, session_id)
     monitor_state.queue_time_delta([t.token for t in tokens], delta_minutes * 60)
+    restantes = calcular_segundos_restantes(guardada)
+    for tok in tokens:
+        await ws_manager.push_to_station(
+            tok.token, {"type": "control", "remaining_seconds": restantes}
+        )
+    await ws_manager.broadcast_to_teachers(
+        session_id, {"type": "session_updated", "remaining_seconds": restantes}
+    )
     return _session_a_schema(guardada)

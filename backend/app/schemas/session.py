@@ -78,6 +78,7 @@ class StationSummaryResponse(BaseModel):
     validated_at: datetime | None
     enabled_at: datetime | None
     status: str = "waiting_vlsm"
+    is_online: bool = True
     alert_count: int = 0
     alerts: list[StationAlertItem] = Field(default_factory=list)
     has_evidence: bool = False

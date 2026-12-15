@@ -24,6 +24,7 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
             <span class="leg"><i class="dot wait"></i> VLSM</span>
             <span class="leg"><i class="dot ok"></i> En examen</span>
             <span class="leg"><i class="dot alert"></i> Con alertas</span>
+            <span class="leg"><i class="dot offline"></i> Offline</span>
             <span class="leg"><i class="dot done"></i> Entregado</span>
           </div>
         </div>
@@ -74,6 +75,8 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
                 <span class="seat-student">{{ displayLabels().get(st.token_id) || st.student_name }}</span>
                 @if ((st.alert_count || 0) > 0) {
                   <span class="alert-pip">⚠ {{ st.alert_count }}</span>
+                } @else if (st.is_online === false && st.status !== 'finished' && !st.has_evidence && st.status !== 'annulled') {
+                  <span class="offline-pip">OFF</span>
                 }
               }
             </button>
@@ -155,6 +158,7 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
     .dot.wait { background: #f59e0b; border-color: #d97706; }
     .dot.ok { background: var(--ev-accent); border-color: var(--ev-accent); }
     .dot.alert { background: #dc2626; border-color: #b91c1c; }
+    .dot.offline { background: var(--ev-surface); border-style: dashed; border-color: #64748b; }
     .dot.done { background: #64748b; border-color: #475569; }
     .blueprint { position: relative; width: 100%; aspect-ratio: 1000 / 620; }
     .room-svg { width: 100%; height: 100%; display: block; }
@@ -178,6 +182,7 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
     .seat-node.status-wait { background: var(--ev-warn-bg); border-color: #d97706; color: var(--ev-warn); }
     .seat-node.status-ok { background: var(--ev-accent); border-color: var(--ev-accent); color: #ffffff; }
     .seat-node.status-alert { background: #dc2626; border-color: #991b1b; color: #ffffff; }
+    .seat-node.status-offline { background: var(--ev-surface-alt); border: 1.5px dashed #64748b; color: var(--ev-muted); opacity: 0.85; }
     .seat-node.status-done { background: #64748b; border-color: #475569; color: #f8fafc; opacity: 0.92; }
     .seat-code { font-size: clamp(0.56rem, 0.76vw, 0.7rem); font-weight: 700; line-height: 1.1; }
     .seat-student { font-size: clamp(0.52rem, 0.68vw, 0.65rem); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -185,6 +190,11 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
       position: absolute; top: -7px; right: -7px;
       padding: 0 4px; border-radius: 999px; font-size: 0.58rem; font-weight: 700;
       background: #991b1b; color: #ffffff; border: 1.5px solid var(--ev-surface);
+    }
+    .offline-pip {
+      position: absolute; top: -7px; right: -7px;
+      padding: 0 4px; border-radius: 999px; font-size: 0.54rem; font-weight: 700;
+      background: #475569; color: #ffffff; border: 1.5px solid var(--ev-surface);
     }
     .inspector { display: flex; flex-direction: column; gap: 0.85rem; }
     .insp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
@@ -229,6 +239,7 @@ export class LabMapComponent {
     if (!st) return '';
     if (st.status === 'finished' || st.has_evidence) return 'status-done';
     if (st.status === 'annulled' || (st.alert_count || 0) > 0) return 'status-alert';
+    if (st.is_online === false) return 'status-offline';
     return st.enabled_at ? 'status-ok' : 'status-wait';
   }
 
