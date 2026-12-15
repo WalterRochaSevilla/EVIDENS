@@ -25,6 +25,19 @@ _PATRONES_INTENCION: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+_TITULOS_INSTRUCCIONES_PERMITIDOS: tuple[str, ...] = (
+    "instrucciones.html",
+    "instrucciones.pdf",
+)
+_TITULOS_LOGIN_CISCO: tuple[str, ...] = (
+    "cisco packet tracer",
+    "skills for all",
+    "netacad",
+    "cisco networking academy",
+    "id.cisco.com",
+)
+
+
 def es_navegador(nombre_proceso: str) -> bool:
     """Indica si el ejecutable corresponde a un navegador web."""
     proc = (nombre_proceso or "").lower()
@@ -36,15 +49,39 @@ def _normalizar_acentos(texto: str) -> str:
     return (texto or "").translate(reemplazos)
 
 
-def evaluar_intencion_en_titulo(titulo: str, proceso: str) -> str | None:
-    """Detecta consultas de redes o Modo IA directamente en el título de la pestaña del navegador."""
-    if not es_navegador(proceso) or not titulo:
-        return None
+def es_ventana_instrucciones_navegador(titulo: str) -> bool:
+    """Excluye pestañas del visor local de instrucciones.html e instrucciones.pdf."""
+    limpio = _normalizar_acentos(titulo).lower()
+    return any(clave in limpio for clave in _TITULOS_INSTRUCCIONES_PERMITIDOS)
+
+
+def es_ventana_login_cisco(titulo: str) -> bool:
+    """Excluye pestañas de inicio de sesión OAuth de Cisco Packet Tracer / NetAcad."""
+    limpio = _normalizar_acentos(titulo).lower()
+    return any(clave in limpio for clave in _TITULOS_LOGIN_CISCO)
+
+
+def evaluar_intencion_en_titulo_con_detalle(titulo: str, proceso: str) -> tuple[str | None, str]:
+    """Devuelve (categoria, detalle) si la pestaña del navegador coincide con un patrón."""
+    if (
+        not es_navegador(proceso)
+        or not titulo
+        or es_ventana_instrucciones_navegador(titulo)
+        or es_ventana_login_cisco(titulo)
+    ):
+        return None, ""
     limpio = _normalizar_acentos(titulo)
     for categoria, patron in _PATRONES_INTENCION:
-        if patron.search(limpio):
-            return categoria
-    return None
+        coincidencia = patron.search(limpio)
+        if coincidencia:
+            return categoria, f"Patrón {categoria} en pestaña: «{coincidencia.group(0)}»"
+    return None, ""
+
+
+def evaluar_intencion_en_titulo(titulo: str, proceso: str) -> str | None:
+    """Detecta consultas de redes o Modo IA directamente en el título de la pestaña del navegador."""
+    categoria, _ = evaluar_intencion_en_titulo_con_detalle(titulo, proceso)
+    return categoria
 
 
 class DetectorIntencionRAM:
@@ -62,7 +99,11 @@ class DetectorIntencionRAM:
 
     def analizar_tecla(self, proceso: str, titulo: str, tecla: str) -> None:
         """Evalúa patrones de intención sobre un búfer efímero en RAM (nunca se persiste)."""
-        if not es_navegador(proceso):
+        if (
+            not es_navegador(proceso)
+            or es_ventana_instrucciones_navegador(titulo)
+            or es_ventana_login_cisco(titulo)
+        ):
             return
 
         ahora = time.time()
@@ -95,16 +136,21 @@ class DetectorIntencionRAM:
     def _evaluar_buffer_locked(self, proceso: str, titulo: str, ahora: float) -> None:
         if (ahora - self._ultimo_disparo_ts) < 5.0:
             return
-        texto = _normalizar_acentos("".join(self._buffer))
+        crudo = "".join(self._buffer)
+        texto = _normalizar_acentos(crudo)
         for categoria, patron in _PATRONES_INTENCION:
-            if patron.search(texto):
+            coincidencia = patron.search(texto)
+            if coincidencia:
                 self._ultimo_disparo_ts = ahora
+                fragmento = crudo.strip()[-140:]
+                detalle = f"Regla {categoria} («{coincidencia.group(0)}»): «{fragmento}»"
                 # Descartar el texto en RAM de inmediato para preservar la privacidad
                 self._buffer.clear()
                 self._alertas_pendientes.append({
                     "categoria": categoria,
                     "ventana": titulo or "Navegador",
                     "proceso": proceso,
+                    "detalle": detalle,
                 })
                 return
 

@@ -94,6 +94,7 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
       @if (viewMode() === 'map') {
         <app-lab-map
           [stations]="sessionService.stations()"
+          [vlsmGroups]="session.vlsm_groups"
           (enableRequested)="sessionService.enableStation($event)"
           (finishRequested)="sessionService.finishStation($event)"
           (annulRequested)="sessionService.annulStation($event)"
@@ -147,6 +148,7 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
             <aside class="ev-card side-insp">
               <app-station-inspector
                 [station]="current"
+                [vlsmContent]="vlsmContentFor(current.vlsm_group)"
                 (closed)="selectedTokenId.set(null)"
                 (enableRequested)="sessionService.enableStation($event)"
                 (finishRequested)="sessionService.finishStation($event)"
@@ -287,5 +289,10 @@ export class LiveMonitorComponent implements OnInit, OnDestroy {
   protected applyGlobalTime(sessionId: number, sign: 1 | -1): void {
     const mins = Math.max(1, Math.abs(Math.floor(this.deltaMinutes() || 0)));
     this.sessionService.adjustSessionTime(sessionId, sign * mins);
+  }
+
+  protected vlsmContentFor(groupName: string): string {
+    const groups = this.sessionService.activeSession()?.vlsm_groups ?? [];
+    return groups.find((g) => g.name === groupName)?.content ?? '';
   }
 }

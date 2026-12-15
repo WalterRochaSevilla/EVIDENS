@@ -62,9 +62,22 @@ def limpiar_bloqueos_evidens(lineas: list[str]) -> list[str]:
     return conservadas
 
 
+_DOMINIOS_PROTEGIDOS_CISCO: tuple[str, ...] = (
+    "netacad.com",
+    "skillsforall.com",
+    "cisco.com",
+)
+
+
+def es_dominio_protegido_cisco(dominio: str) -> bool:
+    """Impide bloquear dominios de autenticación de Cisco Packet Tracer / NetAcad."""
+    limpio = dominio.strip().lower().removeprefix("www.")
+    return any(limpio == base or limpio.endswith(f".{base}") for base in _DOMINIOS_PROTEGIDOS_CISCO)
+
+
 def _construir_reglas_dominio(dominio: str) -> list[str]:
     limpio = dominio.strip().lower().removeprefix("www.")
-    if not limpio:
+    if not limpio or es_dominio_protegido_cisco(limpio):
         return []
     return [
         f"127.0.0.1 {limpio}",

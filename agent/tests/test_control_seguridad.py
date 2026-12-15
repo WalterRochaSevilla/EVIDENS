@@ -3,6 +3,7 @@
 import types
 from pathlib import Path
 
+from capture import buffer_video
 from control import administrador_hosts, gestor_pkt, monitor_procesos, monitor_usb, validador_mac
 
 
@@ -150,3 +151,40 @@ def test_gestor_pkt_envia_ctrl_s_solo_con_foco_en_packet_tracer(monkeypatch) -> 
     assert gestor_pkt.guardar_y_cerrar_packet_tracer() is True
     # Solo se envió Ctrl+S cuando tenía foco en Packet Tracer; Enter se omitió al perder foco
     assert acciones_teclado == ["CTRL+S"]
+
+
+def test_hosts_nunca_bloquea_dominios_cisco_y_compatibilidad_pkt(tmp_path: Path, monkeypatch) -> None:
+    hosts_falso = tmp_path / "hosts"
+    hosts_falso.write_text("127.0.0.1 localhost\r\n", encoding="utf-8")
+    monkeypatch.setattr(administrador_hosts, "HOSTS_FILE_PATH", hosts_falso)
+    monkeypatch.setattr(administrador_hosts, "es_administrador", lambda: True)
+    monkeypatch.setattr(administrador_hosts, "vaciar_cache_dns", lambda: None)
+
+    assert administrador_hosts.aplicar_bloqueo(
+        ["chatgpt.com", "netacad.com", "skillsforall.com", "id.cisco.com", "cisco.com"]
+    ) is True
+    contenido = hosts_falso.read_text(encoding="utf-8")
+    assert "chatgpt.com" in contenido
+    assert "netacad.com" not in contenido
+    assert "skillsforall.com" not in contenido
+    assert "cisco.com" not in contenido
+
+    monkeypatch.setattr(gestor_pkt, "obtener_version_packet_tracer", lambda: "8.2.2.0400")
+    monkeypatch.setattr(
+        gestor_pkt,
+        "_buscar_ventanas_packet_tracer",
+        lambda: [(10, "Cisco Packet Tracer"), (11, "Incompatible Version")],
+    )
+    aviso = gestor_pkt.inspeccionar_compatibilidad_packet_tracer(tmp_path / "Rocha.pkt")
+    assert aviso is not None
+    assert aviso["motivo"] == "PT_VERSION_INCOMPATIBLE"
+    assert "8.2.2.0400" in aviso["detalle"]
+
+
+def test_buffer_video_multimonitor_y_dimensiones_pares() -> None:
+    w1, h1 = buffer_video.calcular_dimensiones_pares(1920, 1080)
+    w2, h2 = buffer_video.calcular_dimensiones_pares(3840, 1080)
+    w3, h3 = buffer_video.calcular_dimensiones_pares(1366, 768)
+    for w, h in ((w1, h1), (w2, h2), (w3, h3)):
+        assert w >= 2 and h >= 2 and w % 2 == 0 and h % 2 == 0
+    assert w2 > w1  # Doble monitor horizontal aprovecha ancho mayor proporcionalmente

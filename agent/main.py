@@ -10,15 +10,16 @@ if str(directorio_actual) not in sys.path:
     sys.path.insert(0, str(directorio_actual))
 
 from capture.buffer_video import BufferCircularVideo
-from capture.recolector_teclado import RecolectorTeclado, evaluar_alerta_entorno, obtener_hwnd_activo, obtener_proceso_de_ventana, obtener_titulo_ventana
+from capture.recolector_teclado import RecolectorTeclado, evaluar_alerta_entorno_con_detalle, obtener_hwnd_activo, obtener_proceso_de_ventana, obtener_titulo_ventana
 from control.administrador_hosts import aplicar_bloqueo, es_administrador, hosts_estan_bloqueados, relanzar_como_administrador, restaurar_hosts
-from control.gestor_pkt import guardar_y_cerrar_packet_tracer, packet_tracer_esta_abierto
+from control.gestor_pkt import guardar_y_cerrar_packet_tracer_con_estado, inspeccionar_compatibilidad_packet_tracer, packet_tracer_esta_abierto
 from control.monitor_procesos import MonitorProcesosRemotos
 from control.monitor_usb import MonitorUSB
 from control.validador_mac import obtener_mac_principal
 from core.cliente_api import consultar_orden_asincrona, descargar_archivo_sesion, enviar_alerta_asincrona, resolver_servidor_inicial_asincrono, subir_evidencia_multipart, validar_token_asincrono
 from core.cliente_ws import ClienteWebSocketEstacion
 from core.configuracion import BUFFER_VIDEO_SECONDS, CHECKPOINT_INTERVAL_SEC, INACTIVITY_ALERT_SECONDS, SERVER_POLL_INTERVAL_SEC, obtener_directorio_base_evidencias
+from core.instrucciones import preparar_archivo_instrucciones
 from core.recuperacion import anexar_eventos_jsonl, calcular_rutas_estudiante, cargar_sesion_interrumpida, consolidar_y_empaquetar_entrega, guardar_checkpoint_estado, limpiar_marca_sesion_activa, limpiar_nombre_carpeta, listar_archivos_pkt, preparar_carpetas_estudiante
 from ui.ventanas_tk import InterfazFases
 
@@ -35,6 +36,7 @@ class OrquestadorAgente:
         self.monitor_usb, self.monitor_remotos = MonitorUSB(), MonitorProcesosRemotos()
         self.nombre_estudiante, self.nombre_sesion, self.token_actual, self.session_id = "", "", "", 0
         self.tiene_topologia_custom, self.tiene_instrucciones_srv = False, False
+        self.nombre_instrucciones_srv = ""
         self.dominios_bloqueo: list[str] | None = None
         self.palabras_extra: tuple[str, ...] = ()
         self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado, self.ruta_instrucciones = Path("."), Path("."), None, None
@@ -65,9 +67,17 @@ class OrquestadorAgente:
             ),
         )
 
-    def _registrar_alerta(self, motivo: str, ventana: str, proceso: str, volcar: bool = True) -> None:
+    def _registrar_alerta(
+        self, motivo: str, ventana: str, proceso: str, volcar: bool = True, detalle: str = ""
+    ) -> None:
         clip = self.buffer_video.volcar_clip(self.carpeta_estudiante / "clips", motivo) if volcar else None
-        alerta = {"timestamp": round(time.time(), 2), "hora": time.strftime("%H:%M:%S"), "termino_detectado": motivo, "ventana": ventana, "proceso": proceso, "clip_evidencia": clip or "sin_clip"}
+        alerta: dict[str, Any] = {
+            "timestamp": round(time.time(), 2), "hora": time.strftime("%H:%M:%S"),
+            "termino_detectado": motivo, "ventana": ventana, "proceso": proceso,
+            "clip_evidencia": clip or "sin_clip",
+        }
+        if detalle:
+            alerta["detalle"] = detalle[:300]
         self.alertas_ventana.append(alerta)
         if not (self.cliente_ws and self.cliente_ws.enviar_alerta(alerta)):
             enviar_alerta_asincrona(self.token_actual, alerta)
@@ -105,6 +115,7 @@ class OrquestadorAgente:
         self.session_id = int(datos.get("session_id", 0))
         self.tiene_topologia_custom = bool(datos.get("has_topology_file", False))
         self.tiene_instrucciones_srv = bool(datos.get("has_instructions_file", False))
+        self.nombre_instrucciones_srv = str(datos.get("instructions_file_name") or "").strip()
         doms = datos.get("blocked_domains")
         self.dominios_bloqueo = [str(d) for d in doms] if isinstance(doms, list) and doms else None
         self.palabras_extra = tuple(str(k) for k in datos.get("monitored_keywords", []) if str(k).strip())
@@ -167,8 +178,24 @@ class OrquestadorAgente:
             pkt_srv = descargar_archivo_sesion(self.session_id, "topology", self.carpeta_trabajo, nombre_forzado=nombre_pkt)
             if pkt_srv and pkt_srv.exists(): self.ruta_pkt_asignado = pkt_srv
         if self.tiene_instrucciones_srv:
-            inst_srv = descargar_archivo_sesion(self.session_id, "instructions", self.carpeta_estudiante)
-            if inst_srv and inst_srv.exists(): self.ruta_instrucciones = inst_srv
+            inst_srv = descargar_archivo_sesion(
+                self.session_id,
+                "instructions",
+                self.carpeta_estudiante,
+                nombre_forzado=self.nombre_instrucciones_srv or None,
+            )
+            if inst_srv and inst_srv.exists():
+                self.ruta_instrucciones = preparar_archivo_instrucciones(inst_srv, self.carpeta_estudiante)
+
+    def _verificar_compatibilidad_pt_inicial(self) -> None:
+        if not self.app.examen_activo:
+            return
+        aviso = inspeccionar_compatibilidad_packet_tracer(self.ruta_pkt_asignado)
+        if aviso:
+            self._registrar_alerta(
+                aviso["motivo"], aviso["ventana"], "packettracer.exe",
+                volcar=True, detalle=aviso["detalle"],
+            )
 
     def _arrancar_examen_con_hora_fin(self, hora_fin: float, es_recuperacion: bool = False) -> None:
         self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado = preparar_carpetas_estudiante(self.nombre_estudiante, self.nombre_sesion)
@@ -181,6 +208,7 @@ class OrquestadorAgente:
                 if ruta_auto and ruta_auto.exists():
                     try: os.startfile(str(ruta_auto))
                     except OSError: pass
+            self.app.after(4500, self._verificar_compatibilidad_pt_inicial)
         self.recolector.iniciar()
         aviso = "⚠ SESIÓN RECUPERADA TRAS CIERRE INESPERADO.\n\n" if es_recuperacion else ""
         instrucciones = f"{aviso}1. Trabaje directamente en el archivo .pkt abierto por EVIDENS (guarde con Ctrl+S).\n2. Al concluir el tiempo, EVIDENS guardará, cerrará Packet Tracer y enviará su entrega.\n3. No abra Bloc de notas, navegadores ni conecte memorias USB."
@@ -203,28 +231,30 @@ class OrquestadorAgente:
         try: texto = str(self.app.clipboard_get())[:400]
         except Exception: texto = ""
         for alerta in self.recolector.resolver_portapapeles_en_hilo_principal(texto):
-            self._registrar_alerta("PEGADO_DESDE_ORIGEN_EXTERNO", f"{alerta['ventana_origen']} -> {alerta['ventana_destino']}", alerta["proceso_origen"])
+            frag = alerta.get("fragmento", "")
+            detalle = f"Origen externo {alerta['proceso_origen']} ({alerta['ventana_origen']}): «{frag}»" if frag else f"Origen externo: {alerta['proceso_origen']}"
+            self._registrar_alerta("PEGADO_DESDE_ORIGEN_EXTERNO", f"{alerta['ventana_origen']} -> {alerta['ventana_destino']}", alerta["proceso_origen"], detalle=detalle)
 
     def _inspeccionar_entorno_y_usb(self) -> str:
         ultima = ""
         for unidad in self.monitor_usb.detectar_nuevas_unidades():
-            self._registrar_alerta("USB_CONECTADO", f"Unidad {unidad}", "explorador"); ultima = f"USB_CONECTADO ({unidad})"
+            self._registrar_alerta("USB_CONECTADO", f"Unidad {unidad}", "explorador", detalle=f"Unidad extraíble detectada: {unidad}"); ultima = f"USB_CONECTADO ({unidad})"
         for alerta_ram in self.recolector.extraer_alertas_intencion_ram():
-            self._registrar_alerta(alerta_ram["categoria"], alerta_ram["ventana"], alerta_ram["proceso"]); ultima = f"{alerta_ram['categoria']} ({alerta_ram['proceso']})"
+            self._registrar_alerta(alerta_ram["categoria"], alerta_ram["ventana"], alerta_ram["proceso"], detalle=str(alerta_ram.get("detalle", ""))); ultima = f"{alerta_ram['categoria']} ({alerta_ram['proceso']})"
         if self._ticks_transcurridos % 4 == 0:
             for etiqueta, proc in self.monitor_remotos.detectar_procesos_prohibidos():
-                self._registrar_alerta(etiqueta, "Proceso en segundo plano", proc); ultima = f"{etiqueta} ({proc})"
+                self._registrar_alerta(etiqueta, "Proceso en segundo plano", proc, detalle=f"Proceso restringido detectado en segundo plano: {proc}"); ultima = f"{etiqueta} ({proc})"
             self._vigilar_inactividad_y_pkt()
         hwnd = obtener_hwnd_activo()
         titulo, proceso = obtener_titulo_ventana(hwnd), obtener_proceso_de_ventana(hwnd)
         self._registrar_ventana_activa(titulo, proceso)
         nombre_inst = self.ruta_instrucciones.name if self.ruta_instrucciones else ""
-        motivo = evaluar_alerta_entorno(titulo, proceso, self.palabras_extra, nombre_inst)
+        motivo, detalle = evaluar_alerta_entorno_con_detalle(titulo, proceso, self.palabras_extra, nombre_inst)
         if not motivo:
             self._ultima_alerta_key = ""; return ultima
         if f"{motivo}:{titulo}" != self._ultima_alerta_key:
             self._ultima_alerta_key = f"{motivo}:{titulo}"
-            self._registrar_alerta(motivo, titulo, proceso); self._guardar_checkpoint("EN_CURSO")
+            self._registrar_alerta(motivo, titulo, proceso, detalle=detalle); self._guardar_checkpoint("EN_CURSO")
         return f"{motivo} ({proceso})"
 
     def _vigilar_inactividad_y_pkt(self) -> None:
@@ -251,7 +281,11 @@ class OrquestadorAgente:
 
     def _finalizar_examen(self, motivo_cierre: str = "FINALIZADO") -> None:
         if self.cliente_ws is not None: self.cliente_ws.detener()
-        self.buffer_video.capturar_cuadro(); guardar_y_cerrar_packet_tracer(self.ruta_pkt_asignado); self.buffer_video.capturar_cuadro()
+        self.buffer_video.capturar_cuadro()
+        guardado_ok, detalle_pkt = guardar_y_cerrar_packet_tracer_con_estado(self.ruta_pkt_asignado)
+        self.buffer_video.capturar_cuadro()
+        if not guardado_ok:
+            self._registrar_alerta("PKT_NO_GUARDADO_O_INCOMPATIBLE", str(self.ruta_pkt_asignado or "Packet Tracer"), "gestor_pkt", volcar=False, detalle=detalle_pkt)
         self.recolector.detener(); restaurar_hosts(); self._resolver_portapapeles_seguro()
         archivos_pkt = listar_archivos_pkt(self.carpeta_estudiante)
         if not archivos_pkt: self._registrar_alerta("SIN_PKT", str(self.carpeta_trabajo), "verificador_pkt", volcar=False)

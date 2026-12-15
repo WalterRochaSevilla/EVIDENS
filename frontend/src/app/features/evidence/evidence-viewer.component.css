@@ -53,8 +53,20 @@ h3 { margin: 0 0 0.5rem; font-size: 0.9rem; }
 .alerts-list li {
   padding: 0.5rem 0.65rem; border-radius: 6px;
   background: var(--ev-danger-bg); border: 1px solid var(--ev-danger-border);
-  display: flex; flex-direction: column; font-size: 0.8rem; color: var(--ev-danger);
+  display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; color: var(--ev-danger);
 }
+.alert-row-btn {
+  width: 100%; border: none; background: transparent; padding: 0; text-align: left;
+  cursor: pointer; font-family: inherit; color: inherit; display: flex; flex-direction: column; gap: 0.15rem;
+}
+.alert-row-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.alert-row-meta { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.74rem; }
+.alert-detail-panel {
+  padding: 0.5rem 0.6rem; border-radius: 5px; background: var(--ev-surface);
+  border: 1px solid var(--ev-danger-border); color: var(--ev-text);
+  display: flex; flex-direction: column; gap: 0.25rem;
+}
+.detail-line { margin: 0; font-size: 0.78rem; line-height: 1.4; word-break: break-word; }
 .alerts-list small { color: var(--ev-muted); font-size: 0.74rem; }
 .devices-stack { display: flex; flex-direction: column; gap: 0.65rem; }
 .dev-card { border: 1px solid var(--ev-border); border-radius: 7px; padding: 0.7rem; background: var(--ev-surface-alt); }

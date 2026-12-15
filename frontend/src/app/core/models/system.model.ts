@@ -42,6 +42,7 @@ export interface StationAlertItem {
   ventana: string;
   proceso: string;
   clip: string;
+  detalle?: string;
 }
 
 export interface StationSummary {

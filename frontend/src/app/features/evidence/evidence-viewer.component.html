@@ -76,7 +76,7 @@
                   type="button"
                   class="student-btn"
                   [class.selected]="selectedEvidence()?.id === ev.id"
-                  (click)="selectedId.set(ev.id)"
+                  (click)="selectEvidence(ev.id)"
                 >
                   <div class="st-left">
                     <strong>{{ ev.student_name }}</strong>
@@ -189,8 +189,32 @@
             <ul class="alerts-list">
               @for (al of selectedAlerts(); track $index) {
                 <li>
-                  <strong>[{{ al.hora }}] {{ al.motivo }}</strong>
-                  <small>{{ al.proceso }} — {{ al.ventana }}</small>
+                  <button
+                    type="button"
+                    class="alert-row-btn"
+                    (click)="toggleAlertAndSeek($index, al)"
+                    [attr.aria-expanded]="expandedAlertIndex() === $index"
+                  >
+                    <div class="alert-row-head">
+                      <strong>[{{ al.hora }}] {{ al.motivo }}</strong>
+                      <span class="alert-row-meta">
+                        @if (al.marcaTiempo) {
+                          <span class="ev-badge ev-badge-ok">▶ {{ al.marcaTiempo }}</span>
+                        }
+                        <span>{{ expandedAlertIndex() === $index ? '▾' : '▸' }}</span>
+                      </span>
+                    </div>
+                    <small>{{ al.proceso }} — {{ al.ventana }}</small>
+                  </button>
+                  @if (expandedAlertIndex() === $index) {
+                    <div class="alert-detail-panel">
+                      <p class="detail-line">
+                        <strong>Detalle:</strong>
+                        {{ al.detalle || 'Incidente detectado en ventana/proceso indicado.' }}
+                      </p>
+                      <small>Ventana: {{ al.ventana || 'N/A' }} · Proceso: {{ al.proceso || 'N/A' }}</small>
+                    </div>
+                  }
                 </li>
               }
             </ul>

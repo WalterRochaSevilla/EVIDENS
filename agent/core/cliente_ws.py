@@ -31,6 +31,7 @@ def _construir_payload_alerta(alerta: dict[str, Any]) -> str:
         "ventana": str(alerta.get("ventana", ""))[:200],
         "proceso": str(alerta.get("proceso", ""))[:80],
         "clip": str(alerta.get("clip_evidencia", "")),
+        "detalle": str(alerta.get("detalle", ""))[:300],
     })
 
 

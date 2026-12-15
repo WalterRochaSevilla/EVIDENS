@@ -1,5 +1,7 @@
 """Router HTTP para gestión de sesiones de examen (protegido con JWT docente salvo descarga agente)."""
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, File, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,8 +64,13 @@ async def download_session_file(
     session_id: int, kind: str, db: AsyncSession = Depends(get_db)
 ) -> FileResponse:
     """Endpoint público para que la aplicación portable descargue instrucciones/topología."""
-    ruta, nombre_publico = await session_files_service.resolve_session_file(db, session_id, kind)
-    return FileResponse(path=ruta, filename=nombre_publico, media_type="application/octet-stream")
+    ruta, nombre_publico, media_type = await session_files_service.resolve_session_file(db, session_id, kind)
+    return FileResponse(
+        path=ruta,
+        filename=nombre_publico,
+        media_type=media_type,
+        headers={"X-Filename": quote(nombre_publico, safe=" ._-()")},
+    )
 
 
 @router.get("/{session_id}/stations", response_model=list[StationSummaryResponse], dependencies=[_DOCENTE])

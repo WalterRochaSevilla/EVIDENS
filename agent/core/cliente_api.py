@@ -5,6 +5,7 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -17,7 +18,13 @@ from core.configuracion import (
     obtener_url_servidor,
 )
 
+_FILENAME_STAR_RE = re.compile(r"filename\*\s*=\s*[^']*''([^;\r\n]+)", re.IGNORECASE)
 _FILENAME_HEADER_RE = re.compile(r'filename="?([^";\r\n]+)"?', re.IGNORECASE)
+_CONTENT_TYPE_EXT: dict[str, str] = {
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/msword": ".doc",
+}
 
 
 def _extraer_detalle_error(exc: urllib.error.HTTPError) -> str:
@@ -120,12 +127,28 @@ def consultar_orden_asincrona(
     ).start()
 
 
-def _extraer_nombre_descarga(headers: Any, fallback: str) -> str:
-    disposicion = str(headers.get("Content-Disposition", "")) if headers else ""
-    coincidencia = _FILENAME_HEADER_RE.search(disposicion)
-    nombre = Path(coincidencia.group(1)).name if coincidencia else fallback
-    limpio = re.sub(r"[^A-Za-z0-9._\- áéíóúÁÉÍÓÚñÑ()]", "", nombre).strip()
+def _limpiar_nombre_archivo(nombre: str, fallback: str) -> str:
+    limpio = re.sub(r"[^A-Za-z0-9._\- áéíóúÁÉÍÓÚñÑ()]", "", Path(nombre).name).strip()
     return limpio or fallback
+
+
+def _extraer_nombre_descarga(headers: Any, fallback: str) -> str:
+    if not headers:
+        return fallback
+    x_name = str(headers.get("X-Filename", "")).strip()
+    if x_name:
+        return _limpiar_nombre_archivo(urllib.parse.unquote(x_name), fallback)
+    disposicion = str(headers.get("Content-Disposition", ""))
+    match_star = _FILENAME_STAR_RE.search(disposicion)
+    if match_star:
+        return _limpiar_nombre_archivo(urllib.parse.unquote(match_star.group(1)), fallback)
+    match_plain = _FILENAME_HEADER_RE.search(disposicion)
+    if match_plain:
+        return _limpiar_nombre_archivo(match_plain.group(1), fallback)
+    ctype = str(headers.get("Content-Type", "")).split(";")[0].strip().lower()
+    if ctype in _CONTENT_TYPE_EXT:
+        return f"{Path(fallback).stem}{_CONTENT_TYPE_EXT[ctype]}"
+    return fallback
 
 
 def descargar_archivo_sesion(
@@ -165,6 +188,7 @@ def enviar_alerta_asincrona(token: str, alerta: dict[str, Any]) -> None:
         "ventana": str(alerta.get("ventana", ""))[:200],
         "proceso": str(alerta.get("proceso", ""))[:80],
         "clip": str(alerta.get("clip_evidencia", "")),
+        "detalle": str(alerta.get("detalle", ""))[:300],
     }
 
     def _worker() -> None:

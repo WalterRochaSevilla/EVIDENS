@@ -40,6 +40,7 @@ async def _procesar_mensaje_estacion(
             "ventana": str(data.get("ventana", ""))[:200],
             "proceso": str(data.get("proceso", ""))[:80],
             "clip": str(data.get("clip", "")),
+            "detalle": str(data.get("detalle", ""))[:300],
         }
         monitor_state.record_alert(station_token, alerta)
         await ws_manager.broadcast_to_teachers(

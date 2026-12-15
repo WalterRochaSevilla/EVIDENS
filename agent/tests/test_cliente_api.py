@@ -3,9 +3,10 @@
 import io
 import json
 import urllib.error
+import zipfile
 from typing import Any
 
-from core import cliente_api, cliente_ws, configuracion
+from core import cliente_api, cliente_ws, configuracion, instrucciones
 
 
 class _FakeResponse:
@@ -230,3 +231,51 @@ def test_construir_url_ws_estacion_http_y_https(monkeypatch) -> None:
         cliente_ws.construir_url_ws_estacion("TOK1")
         == "wss://evidens-api.onrender.com/ws/monitor/station/TOK1"
     )
+
+
+def _crear_docx_minimo(ruta) -> None:
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        "</Types>"
+    )
+    rels = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+        "</Relationships>"
+    )
+    doc = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>Instrucciones Parcial Redes I</w:t></w:r></w:p></w:body></w:document>"
+    )
+    with zipfile.ZipFile(ruta, "w") as zf:
+        zf.writestr("[Content_Types].xml", content_types)
+        zf.writestr("_rels/.rels", rels)
+        zf.writestr("word/document.xml", doc)
+
+
+def test_descargar_y_preparar_instrucciones_docx_rfc5987_y_pdf(tmp_path, monkeypatch) -> None:
+    # RFC 5987 con acentos debe preservar .docx (no caer en instrucciones.pdf)
+    nombre_rfc = cliente_api._extraer_nombre_descarga(
+        {"Content-Disposition": "attachment; filename*=utf-8''Evaluaci%C3%B3n%20I.%202.docx"},
+        "instrucciones.pdf",
+    )
+    assert nombre_rfc.endswith(".docx")
+
+    ruta_docx = tmp_path / "Evaluacion_1.docx"
+    _crear_docx_minimo(ruta_docx)
+    salida_html = instrucciones.preparar_archivo_instrucciones(ruta_docx, tmp_path)
+    assert salida_html.name == "instrucciones.html"
+    assert salida_html.exists()
+    assert "Instrucciones Parcial Redes I" in salida_html.read_text(encoding="utf-8")
+
+    ruta_pdf = tmp_path / "Guia_Examen.pdf"
+    ruta_pdf.write_bytes(b"%PDF-1.4")
+    salida_pdf = instrucciones.preparar_archivo_instrucciones(ruta_pdf, tmp_path)
+    assert salida_pdf.name == "instrucciones.pdf"
+    assert salida_pdf.exists()

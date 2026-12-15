@@ -1,4 +1,4 @@
-"""Búfer circular en RAM, generación de clips .mp4 (H.264) y video consolidado de alertas."""
+"""Búfer circular multimonitor en RAM, clips .mp4 (H.264) y video consolidado de alertas."""
 
 import re, subprocess, time
 from collections import deque
@@ -22,42 +22,65 @@ except Exception:
     FFMPEG_EXE = None
 
 ANCHO_VIDEO, ALTO_VIDEO, FPS_VIDEO = 960, 540, 2
+MAX_ANCHO_VIDEO, MAX_ALTO_VIDEO = 1280, 540
 _NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def _normalizar_cuadro_rgb(datos_jpeg: bytes) -> bytes:
-    """Ajusta el cuadro al lienzo estándar 960x540 (dimensiones pares exigidas por H.264)."""
+def calcular_dimensiones_pares(
+    ancho_orig: int, alto_orig: int, max_ancho: int = MAX_ANCHO_VIDEO, max_alto: int = MAX_ALTO_VIDEO
+) -> tuple[int, int]:
+    """Escala proporcionalmente garantizando dimensiones pares exigidas por libx264 / yuv420p."""
+    if ancho_orig <= 0 or alto_orig <= 0:
+        return ANCHO_VIDEO, ALTO_VIDEO
+    escala = min(max_ancho / ancho_orig, max_alto / alto_orig, 1.0)
+    ancho = max(2, int(ancho_orig * escala) & ~1)
+    alto = max(2, int(alto_orig * escala) & ~1)
+    return ancho, alto
+
+
+def _normalizar_cuadro_rgb(
+    datos_jpeg: bytes, ancho: int = ANCHO_VIDEO, alto: int = ALTO_VIDEO
+) -> bytes:
+    """Ajusta el cuadro al lienzo par definido para H.264 conservando relación de aspecto."""
     img = Image.open(BytesIO(datos_jpeg)).convert("RGB")
-    if img.size != (ANCHO_VIDEO, ALTO_VIDEO):
-        lienzo = Image.new("RGB", (ANCHO_VIDEO, ALTO_VIDEO), (15, 23, 42))
-        img.thumbnail((ANCHO_VIDEO, ALTO_VIDEO))
-        lienzo.paste(img, ((ANCHO_VIDEO - img.width) // 2, (ALTO_VIDEO - img.height) // 2))
+    if img.size != (ancho, alto):
+        lienzo = Image.new("RGB", (ancho, alto), (15, 23, 42))
+        img.thumbnail((ancho, alto))
+        lienzo.paste(img, ((ancho - img.width) // 2, (alto - img.height) // 2))
         return lienzo.tobytes()
     return img.tobytes()
 
 
-def _crear_portada_incidente(motivo: str, hora: str) -> bytes:
-    """Genera una tarjeta separadora (960x540) con la hora y el motivo de la alerta."""
-    lienzo = Image.new("RGB", (ANCHO_VIDEO, ALTO_VIDEO), (15, 23, 42))
+def _crear_portada_incidente(
+    motivo: str, hora: str, ancho: int = ANCHO_VIDEO, alto: int = ALTO_VIDEO
+) -> bytes:
+    """Genera una tarjeta separadora con la hora y el motivo de la alerta."""
+    lienzo = Image.new("RGB", (ancho, alto), (15, 23, 42))
     draw = ImageDraw.Draw(lienzo)
-    draw.rectangle([40, 190, ANCHO_VIDEO - 40, 350], fill=(26, 54, 93), outline=(56, 189, 248), width=3)
-    draw.text((70, 225), f"EVIDENS - INCIDENTE REGISTRADO [{hora}]", fill=(125, 211, 252))
-    draw.text((70, 275), f"MOTIVO: {motivo}", fill=(255, 255, 255))
+    y1, y2 = max(20, alto // 3), min(alto - 20, (alto * 2) // 3)
+    draw.rectangle([40, y1, ancho - 40, y2], fill=(26, 54, 93), outline=(56, 189, 248), width=3)
+    draw.text((70, y1 + 24), f"EVIDENS - INCIDENTE REGISTRADO [{hora}]", fill=(125, 211, 252))
+    draw.text((70, y1 + 64), f"MOTIVO: {motivo}", fill=(255, 255, 255))
     return lienzo.tobytes()
 
 
-def _codificar_mp4_h264(ruta_salida: Path, cuadros_rgb: list[bytes]) -> bool:
+def _codificar_mp4_h264(
+    ruta_salida: Path, cuadros_rgb: list[bytes], ancho: int = ANCHO_VIDEO, alto: int = ALTO_VIDEO
+) -> bool:
     """Codifica cuadros RGB crudos en un .mp4 H.264 compatible con navegador web y Windows."""
     if not FFMPEG_EXE or not cuadros_rgb:
         return False
     cmd = [
         FFMPEG_EXE, "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
-        "-pix_fmt", "rgb24", "-s", f"{ANCHO_VIDEO}x{ALTO_VIDEO}", "-r", str(FPS_VIDEO),
+        "-pix_fmt", "rgb24", "-s", f"{ancho}x{alto}", "-r", str(FPS_VIDEO),
         "-i", "-", "-an", "-vcodec", "libx264", "-preset", "ultrafast", "-crf", "28",
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(ruta_salida),
     ]
     try:
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW,
+        )
         if proc.stdin is None:
             return False
         for cuadro in cuadros_rgb:
@@ -118,21 +141,29 @@ def consolidar_video_resumen(
 
 
 class BufferCircularVideo:
-    """Mantiene los últimos N cuadros comprimidos en RAM y vuelca clips .mp4 (H.264) en disco."""
+    """Mantiene los últimos N cuadros multimonitor en RAM y vuelca clips .mp4 (H.264) en disco."""
 
     def __init__(self, max_cuadros: int = 20) -> None:
         self._buffer_ram: deque[bytes] = deque(maxlen=max_cuadros)
         self.clips_generados: list[dict[str, Any]] = []
         self._ultimo_volcado_por_motivo: dict[str, float] = {}
+        self._ancho_destino: int = 0
+        self._alto_destino: int = 0
+
+    def _fijar_dimensiones_sesion(self, ancho_src: int, alto_src: int) -> tuple[int, int]:
+        if self._ancho_destino <= 0 or self._alto_destino <= 0:
+            self._ancho_destino, self._alto_destino = calcular_dimensiones_pares(ancho_src, alto_src)
+        return self._ancho_destino, self._alto_destino
 
     def capturar_cuadro(self) -> None:
         try:
             with getattr(mss, "MSS", mss.mss)() as sct:
-                monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+                monitor = sct.monitors[0]
                 raw = sct.grab(monitor)
+                ancho_dst, alto_dst = self._fijar_dimensiones_sesion(raw.size[0], raw.size[1])
                 if PILLOW_DISPONIBLE and Image is not None:
                     img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
-                    img.thumbnail((ANCHO_VIDEO, ALTO_VIDEO))
+                    img.thumbnail((ancho_dst, alto_dst))
                     flujo = BytesIO()
                     img.save(flujo, format="JPEG", quality=55)
                     self._buffer_ram.append(flujo.getvalue())
@@ -160,13 +191,15 @@ class BufferCircularVideo:
         hora_txt, sello = time.strftime("%H:%M:%S"), time.strftime("%H%M%S")
         motivo_limpio = re.sub(r"\W", "_", motivo, flags=re.ASCII).strip("_") or "ALERTA"
         instantanea = list(self._buffer_ram)
+        ancho = self._ancho_destino or ANCHO_VIDEO
+        alto = self._alto_destino or ALTO_VIDEO
 
         try:
             if PILLOW_DISPONIBLE and Image is not None and FFMPEG_EXE:
                 ruta_clip = carpeta_clips / f"clip_{motivo_limpio}_{sello}.mp4"
-                portada = _crear_portada_incidente(motivo, hora_txt)
-                cuadros_rgb = [portada, portada] + [_normalizar_cuadro_rgb(b) for b in instantanea]
-                if _codificar_mp4_h264(ruta_clip, cuadros_rgb):
+                portada = _crear_portada_incidente(motivo, hora_txt, ancho, alto)
+                cuadros_rgb = [portada, portada] + [_normalizar_cuadro_rgb(b, ancho, alto) for b in instantanea]
+                if _codificar_mp4_h264(ruta_clip, cuadros_rgb, ancho, alto):
                     total = len(cuadros_rgb)
                     self.clips_generados.append({
                         "timestamp": round(ahora, 2), "hora": hora_txt, "motivo": motivo,

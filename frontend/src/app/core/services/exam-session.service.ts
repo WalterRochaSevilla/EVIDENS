@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { catchError, of } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import {
@@ -105,6 +105,19 @@ export class ExamSessionService {
     const base = `${this.evidenceUrl}/${evidenceId}/download/${kind}`;
     const jwt = this.auth.token();
     return jwt ? `${base}?token=${encodeURIComponent(jwt)}` : base;
+  }
+
+  fetchSessionFile(
+    sessionId: number,
+    kind: 'instructions' | 'topology',
+    fileName: string
+  ): Observable<File | null> {
+    return this.http
+      .get(`${this.baseUrl}/${sessionId}/files/${kind}`, { responseType: 'blob' })
+      .pipe(
+        map((blob) => new File([blob], fileName, { type: blob.type || 'application/octet-stream' })),
+        catchError(() => of(null))
+      );
   }
 
   buildMonitorWsUrl(sessionId: number): string {

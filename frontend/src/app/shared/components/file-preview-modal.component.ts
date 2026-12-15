@@ -48,6 +48,19 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
                 [src]="safePdfUrl()"
                 title="Vista previa del documento PDF"
               ></iframe>
+            } @else if (mode() === 'docx') {
+              @if (docxLoading()) {
+                <div class="binary-info">
+                  <p class="muted">Renderizando documento .docx...</p>
+                </div>
+              } @else if (safeDocxUrl()) {
+                <iframe
+                  class="pdf-frame"
+                  sandbox=""
+                  [src]="safeDocxUrl()"
+                  title="Vista previa del documento Word (.docx)"
+                ></iframe>
+              }
             } @else {
               <div class="binary-info">
                 <p><strong>Archivo cargado correctamente: {{ current.name }}</strong></p>
@@ -130,13 +143,16 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 export class FilePreviewModalComponent implements OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private activeObjectUrl: string | null = null;
+  private activeDocxUrl: string | null = null;
 
   readonly file = input<File | null>(null);
   readonly closed = output<void>();
 
-  protected readonly mode = signal<'text' | 'pdf' | 'binary'>('text');
+  protected readonly mode = signal<'text' | 'pdf' | 'docx' | 'binary'>('text');
   protected readonly textContent = signal<string>('');
+  protected readonly docxLoading = signal<boolean>(false);
   protected readonly safePdfUrl = signal<SafeResourceUrl | null>(null);
+  protected readonly safeDocxUrl = signal<SafeResourceUrl | null>(null);
   protected readonly downloadUrl = signal<SafeResourceUrl | null>(null);
   protected readonly binaryNote = signal<string>('');
 
@@ -174,6 +190,11 @@ export class FilePreviewModalComponent implements OnDestroy {
       this.safePdfUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(objectUrl));
       return;
     }
+    if (ext === 'docx') {
+      this.mode.set('docx');
+      void this.renderDocxPreview(file);
+      return;
+    }
     if (['txt', 'csv', 'json', 'tsv'].includes(ext)) {
       this.mode.set('text');
       this.textContent.set('Cargando contenido...');
@@ -184,8 +205,36 @@ export class FilePreviewModalComponent implements OnDestroy {
     this.binaryNote.set(
       ext === 'pkt'
         ? 'Archivo binario de Cisco Packet Tracer. Se abrirá automáticamente en las estaciones al habilitar el examen.'
-        : 'Los documentos Word (.docx/.doc) requieren descarga para abrirse en Office. Si desea vista previa directa en el navegador, puede subir las instrucciones en formato .pdf.'
+        : 'El formato binario antiguo (.doc) requiere descarga para abrirse en Microsoft Word. Para vista previa directa, suba las instrucciones en .docx o .pdf.'
     );
+  }
+
+  private async renderDocxPreview(file: File): Promise<void> {
+    this.docxLoading.set(true);
+    try {
+      const mammoth = await import('mammoth');
+      const arrayBuffer = await file.arrayBuffer();
+      const result = await mammoth.convertToHtml({ arrayBuffer });
+      const htmlDoc = this.wrapDocxHtml(result.value);
+      const blobUrl = URL.createObjectURL(new Blob([htmlDoc], { type: 'text/html;charset=utf-8' }));
+      if (this.activeDocxUrl) URL.revokeObjectURL(this.activeDocxUrl);
+      this.activeDocxUrl = blobUrl;
+      this.safeDocxUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(blobUrl));
+    } catch {
+      this.mode.set('binary');
+      this.binaryNote.set('No se pudo renderizar la vista previa de este .docx. Puede descargarlo para revisarlo.');
+    } finally {
+      this.docxLoading.set(false);
+    }
+  }
+
+  private wrapDocxHtml(bodyHtml: string): string {
+    return `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
+      body{font-family:'Segoe UI',system-ui,sans-serif;margin:20px 26px;color:#1e293b;line-height:1.55;font-size:14px}
+      h1,h2,h3{color:#0f172a;margin-top:1.1em}img{max-width:100%;height:auto;border-radius:4px}
+      table{border-collapse:collapse;width:100%;margin:10px 0}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}
+      th{background:#f1f5f9}
+    </style></head><body>${bodyHtml}</body></html>`;
   }
 
   private formatText(raw: string, ext: string): string {
@@ -202,7 +251,13 @@ export class FilePreviewModalComponent implements OnDestroy {
       URL.revokeObjectURL(this.activeObjectUrl);
       this.activeObjectUrl = null;
     }
+    if (this.activeDocxUrl) {
+      URL.revokeObjectURL(this.activeDocxUrl);
+      this.activeDocxUrl = null;
+    }
     this.downloadUrl.set(null);
     this.safePdfUrl.set(null);
+    this.safeDocxUrl.set(null);
+    this.docxLoading.set(false);
   }
 }

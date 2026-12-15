@@ -2,12 +2,20 @@
 
 import types
 
-from capture.detector_intencion import DetectorIntencionRAM, es_navegador, evaluar_intencion_en_titulo
+from capture.detector_intencion import (
+    DetectorIntencionRAM,
+    es_navegador,
+    es_ventana_instrucciones_navegador,
+    es_ventana_login_cisco,
+    evaluar_intencion_en_titulo,
+)
 from capture.recolector_teclado import (
     _traducir_tecla_segura,
+    detectar_atajo_escritorio_virtual,
     es_origen_copia_permitido,
     es_ventana_login_privada,
     evaluar_alerta_entorno,
+    evaluar_alerta_entorno_con_detalle,
 )
 
 
@@ -72,3 +80,43 @@ def test_excepcion_puntual_winword_solo_instrucciones_descargadas() -> None:
     assert evaluar_alerta_entorno("Evaluacion_Parcial_1 - Word", "winword.exe", (), archivo) is None
     assert evaluar_alerta_entorno("Apuntes_Redes.docx - Word", "winword.exe", (), archivo) == "WINWORD"
     assert evaluar_alerta_entorno("Documento1 - Word", "winword.exe", (), "") == "WINWORD"
+
+
+def test_lista_blanca_instrucciones_y_login_cisco_sin_falsas_alertas() -> None:
+    assert es_ventana_instrucciones_navegador("instrucciones.html - EVIDENS - Brave") is True
+    assert es_ventana_instrucciones_navegador("instrucciones.pdf - Microsoft Edge") is True
+    assert es_ventana_login_cisco("Sign In - id.cisco.com - Brave") is True
+    assert es_ventana_login_cisco("Skills for All - Cisco Networking Academy - Chrome") is True
+
+    assert evaluar_alerta_entorno("instrucciones.html - EVIDENS - Brave", "brave.exe") is None
+    assert evaluar_alerta_entorno("instrucciones.pdf - Chrome", "chrome.exe") is None
+    assert evaluar_alerta_entorno("Cisco Packet Tracer - NetAcad Login - Brave", "brave.exe") is None
+    assert evaluar_alerta_entorno("id.cisco.com - Sign In - Edge", "msedge.exe") is None
+
+    detector = DetectorIntencionRAM(ttl_segundos=10.0)
+    for c in "vlsm packet tracer login":
+        detector.analizar_tecla("brave.exe", "Skills for All - Brave", c)
+        detector.analizar_tecla("brave.exe", "instrucciones.html - EVIDENS - Brave", c)
+    assert detector.extraer_alertas() == []
+
+    # Fuera de lista blanca, la alerta RAM incluye el detalle del patrón y fragmento
+    for c in "calculame vlsm 192.168.1.0":
+        detector.analizar_tecla("brave.exe", "Nueva pestaña - Brave", c)
+    alertas = detector.extraer_alertas()
+    assert len(alertas) == 1
+    assert "detalle" in alertas[0] and "calcula" in alertas[0]["detalle"].lower()
+
+
+def test_deteccion_escritorios_virtuales_atajos_y_ventana() -> None:
+    tab = types.SimpleNamespace(name="tab", vk=9, char=None)
+    tecla_d = types.SimpleNamespace(name=None, vk=68, char="\x04")
+    flecha_der = types.SimpleNamespace(name="right", vk=39, char=None)
+
+    assert detectar_atajo_escritorio_virtual(tab, True, False) is not None
+    assert detectar_atajo_escritorio_virtual(tecla_d, True, True) is not None
+    assert detectar_atajo_escritorio_virtual(flecha_der, True, True) is not None
+    assert detectar_atajo_escritorio_virtual(tab, False, True) is None
+
+    motivo, detalle = evaluar_alerta_entorno_con_detalle("Vista de tareas", "explorer.exe")
+    assert motivo == "CAMBIO_ESCRITORIO_VIRTUAL"
+    assert "Vista de tareas" in detalle

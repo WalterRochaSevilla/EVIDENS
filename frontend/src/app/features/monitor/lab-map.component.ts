@@ -6,7 +6,7 @@ import {
   buildDisambiguatedLabels,
   mapStationsToLabSeats,
 } from '../../core/data/lab-layout';
-import { StationSummary } from '../../core/models/system.model';
+import { StationSummary, VlsmGroup } from '../../core/models/system.model';
 import { StationInspectorComponent } from './station-inspector.component';
 
 const MAC_MAP_KEY = 'evidens_lab_mac_map';
@@ -90,6 +90,7 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
             <app-station-inspector
               [station]="st"
               [seatLabel]="current.seat.id + ' · ' + zoneLabel(current.seat.zone)"
+              [vlsmContent]="vlsmContentFor(st.vlsm_group)"
               (closed)="selectedSeatId.set(null)"
               (enableRequested)="enableRequested.emit($event)"
               (finishRequested)="finishRequested.emit($event)"
@@ -211,6 +212,7 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
 })
 export class LabMapComponent {
   readonly stations = input<readonly StationSummary[]>([]);
+  readonly vlsmGroups = input<readonly VlsmGroup[]>([]);
   readonly enableRequested = output<number>();
   readonly finishRequested = output<number>();
   readonly annulRequested = output<number>();
@@ -260,6 +262,10 @@ export class LabMapComponent {
     if (!item.station) return `${item.seat.id} — Libre`;
     const alerts = item.station.alert_count ? ` · ⚠ ${item.station.alert_count} alertas` : '';
     return `${item.seat.id}: ${item.station.student_name} (${item.station.vlsm_group}${alerts})`;
+  }
+
+  protected vlsmContentFor(groupName: string): string {
+    return this.vlsmGroups().find((g) => g.name === groupName)?.content ?? '';
   }
 
   protected zoneLabel(zone: 'fija' | 'laptop' | 'docente'): string {

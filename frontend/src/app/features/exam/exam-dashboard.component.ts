@@ -5,11 +5,20 @@ import { RouterLink } from '@angular/router';
 import { StationSummary } from '../../core/models/system.model';
 import { ExamSessionService } from '../../core/services/exam-session.service';
 import { formatDuration } from '../../core/services/vlsm-parser';
+import { FilePreviewModalComponent } from '../../shared/components/file-preview-modal.component';
 import { CreateSessionFormComponent } from './create-session-form.component';
+
+interface LiveVlsmGroupView {
+  name: string;
+  content: string;
+  connected: StationSummary[];
+  pendingRoster: string[];
+  totalCount: number;
+}
 
 @Component({
   selector: 'app-exam-dashboard',
-  imports: [FormsModule, RouterLink, CreateSessionFormComponent],
+  imports: [FormsModule, RouterLink, CreateSessionFormComponent, FilePreviewModalComponent],
   template: `
     @if (sessionService.activeSession(); as session) {
       <section class="page-head">
@@ -68,7 +77,19 @@ import { CreateSessionFormComponent } from './create-session-form.component';
           <span class="label">Recursos configurados</span>
           <ul class="meta-list">
             <li><strong>Grupos VLSM:</strong> {{ session.vlsm_groups.length }} cargados</li>
-            <li><strong>Instrucciones:</strong> {{ session.instructions_file_name || 'Sin documento cargado' }}</li>
+            <li>
+              <strong>Instrucciones:</strong>
+              {{ session.instructions_file_name || 'Sin documento cargado' }}
+              @if (session.instructions_file_name) {
+                <button
+                  type="button"
+                  class="inline-link"
+                  (click)="previewUploadedInstructions(session.id, session.instructions_file_name)"
+                >
+                  Vista previa
+                </button>
+              }
+            </li>
             <li>
               <strong>Topología (.pkt):</strong>
               {{ session.uses_default_topology ? 'Topología base vacía' : session.topology_file_name }}
@@ -82,10 +103,17 @@ import { CreateSessionFormComponent } from './create-session-form.component';
       </div>
 
       <section class="ev-card">
-        <h2>Distribución de grupos VLSM</h2>
+        <div class="groups-head">
+          <h2>Distribución de grupos VLSM</h2>
+          <span class="muted">Haz clic en cualquier grupo para ver sus requerimientos VLSM completos.</span>
+        </div>
         <div class="groups-grid">
           @for (group of liveGroups(); track group.name) {
-            <article class="group-item">
+            <button
+              type="button"
+              class="group-item"
+              (click)="selectedGroupName.set(group.name)"
+            >
               <div class="group-title">
                 <strong>{{ group.name }}</strong>
                 <span class="ev-badge ev-badge-neutral">{{ group.totalCount }} est.</span>
@@ -121,10 +149,58 @@ import { CreateSessionFormComponent } from './create-session-form.component';
               @if (group.totalCount === 0) {
                 <p class="muted">Sin estudiantes sorteados aún</p>
               }
-            </article>
+              <span class="group-hint">Ver requerimientos VLSM →</span>
+            </button>
           }
         </div>
       </section>
+
+      @if (selectedGroup(); as activeGrp) {
+        <div
+          class="vlsm-backdrop"
+          (click)="selectedGroupName.set(null)"
+          (keydown.escape)="selectedGroupName.set(null)"
+          tabindex="-1"
+          role="dialog"
+          aria-modal="true"
+        >
+          <section
+            class="ev-card vlsm-modal"
+            (click)="$event.stopPropagation()"
+            (keydown)="$event.stopPropagation()"
+          >
+            <header class="vlsm-modal-head">
+              <div>
+                <h3>Requerimientos VLSM · {{ activeGrp.name }}</h3>
+                <p class="muted">{{ activeGrp.totalCount }} estudiante(s) asignado(s)</p>
+              </div>
+              <button
+                type="button"
+                class="ev-btn ev-btn-primary ev-btn-sm"
+                (click)="selectedGroupName.set(null)"
+              >
+                Cerrar
+              </button>
+            </header>
+            <pre class="vlsm-pre">{{ activeGrp.content || 'Sin detalle de requerimientos cargado.' }}</pre>
+            @if (activeGrp.totalCount > 0) {
+              <div class="vlsm-students">
+                <span class="label">Estudiantes asignados</span>
+                <div class="chips-wrap">
+                  @for (st of activeGrp.connected; track st.token_id) {
+                    <span class="ev-badge ev-badge-ok">{{ st.student_name }}</span>
+                  }
+                  @for (name of activeGrp.pendingRoster; track name) {
+                    <span class="ev-badge ev-badge-neutral">{{ name }}</span>
+                  }
+                </div>
+              </div>
+            }
+          </section>
+        </div>
+      }
+
+      <app-file-preview-modal [file]="previewFile()" (closed)="previewFile.set(null)" />
     } @else {
       <section class="page-head">
         <div>
@@ -160,8 +236,43 @@ import { CreateSessionFormComponent } from './create-session-form.component';
     .time-bar { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
     .time-input { width: 68px; padding: 0.38rem 0.5rem; font-size: 0.86rem; font-family: var(--ev-font-mono); font-weight: 600; }
     .min-unit { font-size: 0.8rem; color: var(--ev-muted); margin-right: 0.15rem; }
+    .groups-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.85rem; }
+    .groups-head h2 { margin: 0; }
     .groups-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.85rem; }
-    .group-item { border: 1px solid var(--ev-border); border-radius: 8px; padding: 0.85rem; background: var(--ev-surface-alt); }
+    .group-item {
+      width: 100%; text-align: left; font-family: inherit; cursor: pointer;
+      border: 1px solid var(--ev-border); border-radius: 8px; padding: 0.85rem;
+      background: var(--ev-surface-alt); color: var(--ev-text);
+      display: flex; flex-direction: column; transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .group-item:hover { border-color: var(--ev-accent); background: var(--ev-accent-soft); }
+    .group-hint { margin-top: 0.65rem; font-size: 0.74rem; font-weight: 600; color: var(--ev-accent); }
+    .inline-link {
+      margin-left: 0.45rem; border: none; background: transparent; padding: 0;
+      color: var(--ev-accent); font: inherit; font-size: 0.8rem; font-weight: 600;
+      text-decoration: underline; cursor: pointer;
+    }
+    .vlsm-backdrop {
+      position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, 0.58);
+      display: grid; place-items: center; padding: 1.25rem;
+    }
+    .vlsm-modal {
+      width: 100%; max-width: 720px; max-height: 82vh; overflow: auto;
+      display: flex; flex-direction: column; gap: 0.9rem; padding: 1.25rem;
+    }
+    .vlsm-modal-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem;
+      border-bottom: 1px solid var(--ev-border); padding-bottom: 0.7rem;
+    }
+    .vlsm-modal-head h3 { margin: 0; font-size: 1rem; }
+    .vlsm-pre {
+      margin: 0; padding: 0.9rem; border-radius: 7px;
+      background: var(--ev-surface-alt); border: 1px solid var(--ev-border);
+      font-family: var(--ev-font-mono); font-size: 0.82rem; line-height: 1.5;
+      white-space: pre-wrap; word-break: break-word; color: var(--ev-text);
+    }
+    .vlsm-students { display: flex; flex-direction: column; gap: 0.45rem; }
+    .chips-wrap { display: flex; gap: 0.35rem; flex-wrap: wrap; }
     .group-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.55rem; font-size: 0.88rem; }
     .students { margin: 0; padding: 0; list-style: none; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.32rem; }
     .live-st { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
@@ -178,9 +289,11 @@ export class ExamDashboardComponent implements OnInit, OnDestroy {
   protected readonly sessionService = inject(ExamSessionService);
   protected readonly formatDuration = formatDuration;
   protected readonly deltaMinutes = signal<number>(10);
+  protected readonly selectedGroupName = signal<string | null>(null);
+  protected readonly previewFile = signal<File | null>(null);
   private pollHandle: ReturnType<typeof setInterval> | null = null;
 
-  protected readonly liveGroups = computed(() => {
+  protected readonly liveGroups = computed<LiveVlsmGroupView[]>(() => {
     const session = this.sessionService.activeSession();
     const stations = this.sessionService.stations();
     if (!session) return [];
@@ -194,11 +307,17 @@ export class ExamDashboardComponent implements OnInit, OnDestroy {
       });
       return {
         name: group.name,
+        content: group.content,
         connected,
         pendingRoster,
         totalCount: connected.length + pendingRoster.length,
       };
     });
+  });
+
+  protected readonly selectedGroup = computed<LiveVlsmGroupView | null>(() => {
+    const name = this.selectedGroupName();
+    return name ? (this.liveGroups().find((g) => g.name === name) ?? null) : null;
   });
 
   ngOnInit(): void {
@@ -216,6 +335,12 @@ export class ExamDashboardComponent implements OnInit, OnDestroy {
   protected applyTime(sessionId: number, sign: 1 | -1): void {
     const mins = Math.max(1, Math.abs(Math.floor(this.deltaMinutes() || 0)));
     this.sessionService.adjustSessionTime(sessionId, sign * mins);
+  }
+
+  protected previewUploadedInstructions(sessionId: number, fileName: string): void {
+    this.sessionService.fetchSessionFile(sessionId, 'instructions', fileName).subscribe((file) => {
+      if (file) this.previewFile.set(file);
+    });
   }
 
   private normalize(text: string): string {

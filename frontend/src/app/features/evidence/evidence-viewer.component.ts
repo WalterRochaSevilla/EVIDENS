@@ -15,6 +15,10 @@ interface AlertEventView {
   motivo: string;
   proceso: string;
   ventana: string;
+  clip: string;
+  detalle: string;
+  videoSeg: number | null;
+  marcaTiempo: string | null;
 }
 
 interface VideoChapterView {
@@ -22,6 +26,7 @@ interface VideoChapterView {
   inicioSeg: number;
   horaReal: string;
   motivo: string;
+  clipOrigen: string;
 }
 
 interface ClipboardEventView {
@@ -47,6 +52,7 @@ export class EvidenceViewerComponent implements OnInit {
   protected readonly selectedId = signal<number | null>(null);
   protected readonly searchQuery = signal<string>('');
   protected readonly filterMode = signal<'all' | 'alerts'>('all');
+  protected readonly expandedAlertIndex = signal<number | null>(null);
 
   protected readonly filteredGroups = computed<SessionEvidenceGroup[]>(() => {
     const query = this.searchQuery().trim().toLowerCase();
@@ -88,6 +94,7 @@ export class EvidenceViewerComponent implements OnInit {
       inicioSeg: Number(cap['inicio_seg'] ?? 0),
       horaReal: String(cap['hora_real'] ?? cap['hora'] ?? ''),
       motivo: String(cap['motivo'] ?? 'INCIDENTE'),
+      clipOrigen: String(cap['clip_origen'] ?? cap['archivo'] ?? ''),
     }));
   });
 
@@ -126,18 +133,24 @@ export class EvidenceViewerComponent implements OnInit {
 
   protected readonly selectedAlerts = computed<AlertEventView[]>(() => {
     const keylog = this.selectedEvidence()?.keylog;
-    const crono = keylog && Array.isArray(keylog['cronologia']) ? keylog['cronologia'] : [];
-    return crono
-      .filter(
-        (item): item is Record<string, unknown> =>
-          typeof item === 'object' && item !== null && item['tipo'] === 'alerta'
-      )
-      .map((al) => ({
-        hora: String(al['hora'] ?? ''),
-        motivo: String(al['motivo'] ?? 'ALERTA'),
+    const chapters = this.videoChapters();
+    const rawList = this.extractRawAlerts(keylog);
+    return rawList.map((al) => {
+      const clip = String(al['clip'] ?? '');
+      const hora = String(al['hora'] ?? '');
+      const motivo = String(al['motivo'] ?? 'ALERTA');
+      const chapter = this.matchVideoChapter(chapters, clip, hora, motivo);
+      return {
+        hora,
+        motivo,
         proceso: String(al['proceso'] ?? ''),
         ventana: String(al['ventana'] ?? ''),
-      }));
+        clip,
+        detalle: String(al['detalle'] ?? ''),
+        videoSeg: chapter ? chapter.inicioSeg : null,
+        marcaTiempo: chapter ? chapter.marcaTiempo : null,
+      };
+    });
   });
 
   ngOnInit(): void {
@@ -146,10 +159,52 @@ export class EvidenceViewerComponent implements OnInit {
     this.sessionService.loadEvidences();
   }
 
+  protected selectEvidence(id: number): void {
+    this.selectedId.set(id);
+    this.expandedAlertIndex.set(null);
+  }
+
+  protected toggleAlertAndSeek(index: number, alert: AlertEventView): void {
+    this.expandedAlertIndex.update((curr) => (curr === index ? null : index));
+    if (alert.videoSeg !== null) {
+      this.seekToChapter(alert.videoSeg);
+    }
+  }
+
   protected seekToChapter(seconds: number): void {
     const videoEl = this.videoPlayer()?.nativeElement;
     if (!videoEl) return;
     videoEl.currentTime = Math.max(0, seconds);
-    void videoEl.play().catch(() => undefined);
+    const playResult = typeof videoEl.play === 'function' ? videoEl.play() : undefined;
+    if (playResult && typeof playResult.catch === 'function') {
+      void playResult.catch(() => undefined);
+    }
+  }
+
+  private extractRawAlerts(keylog: Record<string, unknown> | undefined): Record<string, unknown>[] {
+    if (!keylog) return [];
+    if (Array.isArray(keylog['alertas']) && keylog['alertas'].length > 0) {
+      return keylog['alertas'].filter(
+        (item): item is Record<string, unknown> => typeof item === 'object' && item !== null
+      );
+    }
+    const crono = Array.isArray(keylog['cronologia']) ? keylog['cronologia'] : [];
+    return crono.filter(
+      (item): item is Record<string, unknown> =>
+        typeof item === 'object' && item !== null && item['tipo'] === 'alerta'
+    );
+  }
+
+  private matchVideoChapter(
+    chapters: VideoChapterView[],
+    clip: string,
+    hora: string,
+    motivo: string
+  ): VideoChapterView | null {
+    if (clip && clip !== 'sin_clip') {
+      const byClip = chapters.find((c) => c.clipOrigen === clip);
+      if (byClip) return byClip;
+    }
+    return chapters.find((c) => c.horaReal === hora && c.motivo === motivo) ?? null;
   }
 }

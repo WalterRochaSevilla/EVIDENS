@@ -11,6 +11,12 @@ from app.services import storage_service
 
 _ALLOWED_INSTRUCTIONS_EXT = {".pdf", ".docx", ".doc"}
 _ALLOWED_TOPOLOGY_EXT = {".pkt"}
+_MEDIA_TYPES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".doc": "application/msword",
+    ".pkt": "application/octet-stream",
+}
 
 
 def _sanitizar_nombre_archivo(nombre: str, fallback: str) -> str:
@@ -65,7 +71,7 @@ async def save_session_files(
     }
 
 
-async def resolve_session_file(db: AsyncSession, session_id: int, kind: str) -> tuple[Path, str]:
+async def resolve_session_file(db: AsyncSession, session_id: int, kind: str) -> tuple[Path, str, str]:
     if kind not in ("instructions", "topology"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tipo de archivo inválido.")
     session = await session_repository.get_session_by_id(db, session_id)
@@ -83,4 +89,5 @@ async def resolve_session_file(db: AsyncSession, session_id: int, kind: str) -> 
     ruta = storage_service.ensure_local_file(clave, cache_dest)
     if ruta is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo no encontrado en almacenamiento.")
-    return ruta, display_name
+    media_type = _MEDIA_TYPES.get(Path(display_name).suffix.lower(), "application/octet-stream")
+    return ruta, display_name, media_type

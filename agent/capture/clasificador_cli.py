@@ -139,10 +139,13 @@ def _eventos_entorno_cronologia(
             "proceso": v.get("proceso", ""), "seg": int(v.get("duracion_seg", 1)),
         }))
     for al in alertas_ventana:
-        salida.append((float(al.get("timestamp", 0.0)), {
+        reg_al: dict[str, Any] = {
             "tipo": "alerta", "hora": al.get("hora", ""), "motivo": al.get("termino_detectado", ""),
             "ventana": al.get("ventana", ""), "proceso": al.get("proceso", ""), "clip": al.get("clip_evidencia", "sin_clip"),
-        }))
+        }
+        if al.get("detalle"):
+            reg_al["detalle"] = str(al["detalle"])
+        salida.append((float(al.get("timestamp", 0.0)), reg_al))
     return salida
 
 
@@ -173,8 +176,12 @@ def agrupar_evidencia_por_dispositivo(
         "dispositivos": dispositivos,
         "cronologia": cronologia,
         "alertas": [
-            {"hora": a.get("hora", ""), "motivo": a.get("termino_detectado", ""), "proceso": a.get("proceso", ""),
-             "ventana": a.get("ventana", ""), "clip": a.get("clip_evidencia", "sin_clip")}
+            {
+                "hora": a.get("hora", ""), "motivo": a.get("termino_detectado", ""),
+                "proceso": a.get("proceso", ""), "ventana": a.get("ventana", ""),
+                "clip": a.get("clip_evidencia", "sin_clip"),
+                **({"detalle": str(a["detalle"])} if a.get("detalle") else {}),
+            }
             for a in alertas
         ],
     }

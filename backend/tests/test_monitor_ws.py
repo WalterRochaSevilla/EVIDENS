@@ -3,6 +3,7 @@
 import asyncio
 from typing import Any
 
+from app.schemas.evidence import StationAlertItem
 from app.services import monitor_state
 from app.services.ws_manager import MonitorWebSocketManager
 
@@ -57,3 +58,16 @@ def test_ws_manager_empuja_ordenes_y_notifica_docentes() -> None:
         assert await mgr.push_to_station("EST123", {"type": "control"}) is False
 
     asyncio.run(_run())
+
+
+def test_alerta_con_detalle_opcional_retrocompatible() -> None:
+    sin_detalle = StationAlertItem(motivo="USB_CONECTADO")
+    assert sin_detalle.detalle == ""
+    con_detalle = StationAlertItem(
+        hora="10:15:00",
+        motivo="PROMPT_VLSM_SUBNETEO",
+        ventana="Brave",
+        proceso="brave.exe",
+        detalle="Regla PROMPT_VLSM: «haz un vlsm»",
+    )
+    assert "vlsm" in con_detalle.detalle.lower()

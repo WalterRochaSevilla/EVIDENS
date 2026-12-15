@@ -12,6 +12,7 @@ class StationAlertItem(BaseModel):
     ventana: str = ""
     proceso: str = ""
     clip: str = ""
+    detalle: str = ""
 
 
 class TimeAdjustRequest(BaseModel):

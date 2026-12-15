@@ -34,13 +34,25 @@ const MOCK_GROUPS = [
         clips: [],
         keylog: {
           dispositivos: { Router0: ['enable', 'configure terminal'] },
-          cronologia: [{ tipo: 'alerta', hora: '16:05:00', motivo: 'GEMINI', proceso: 'brave.exe', ventana: 'Gemini' }],
+          cronologia: [
+            {
+              tipo: 'alerta',
+              hora: '16:05:00',
+              motivo: 'GEMINI',
+              proceso: 'brave.exe',
+              ventana: 'Gemini',
+              clip: 'clip_GEMINI_160500.mp4',
+              detalle: 'Regla MODO_IA: «haz un vlsm»',
+            },
+          ],
           portapapeles: [
             { accion: '[CTRL+V]', ventana: 'Router0', clasificacion: 'ORIGEN_EXTERNO_SOSPECHOSO', origen: 'brave.exe', contenido: 'ip add 10.0.0.1' },
           ],
           video: {
             archivo: 'resumen_incidentes.mp4',
-            capitulos: [{ marca_tiempo: '00:05', inicio_seg: 5.5, hora_real: '16:05:00', motivo: 'GEMINI' }],
+            capitulos: [
+              { marca_tiempo: '00:05', inicio_seg: 5.5, hora_real: '16:05:00', motivo: 'GEMINI', clip_origen: 'clip_GEMINI_160500.mp4' },
+            ],
           },
         },
       },
@@ -89,6 +101,14 @@ describe('EvidenceViewerComponent', () => {
     expect(el.querySelector('video.incident-video')).not.toBeNull();
     expect(el.querySelector('.chapter-btn')?.textContent).toContain('00:05');
     expect(el.querySelector('.clip-suspect')?.textContent).toContain('ORIGEN_EXTERNO_SOSPECHOSO');
+
+    // Al hacer clic en la alerta se despliega su detalle exacto y posiciona el video en 5.5 s
+    const videoEl = el.querySelector('video.incident-video') as HTMLVideoElement;
+    const alertRowBtn = el.querySelector('.alert-row-btn') as HTMLButtonElement;
+    alertRowBtn.click();
+    fixture.detectChanges();
+    expect(el.querySelector('.alert-detail-panel')?.textContent).toContain('Regla MODO_IA');
+    expect(videoEl.currentTime).toBe(5.5);
 
     const links = Array.from(el.querySelectorAll('.dl-actions a')).map((a) => a.getAttribute('href') ?? '');
     expect(links.some((h) => h.endsWith('/10/download/zip'))).toBe(true);

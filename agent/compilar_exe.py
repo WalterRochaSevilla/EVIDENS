@@ -31,6 +31,8 @@ def compilar() -> None:
         "imageio_ffmpeg",
         "--collect-submodules",
         "websockets",
+        "--collect-submodules",
+        "mammoth",
         str(ruta_main),
     ]
 
