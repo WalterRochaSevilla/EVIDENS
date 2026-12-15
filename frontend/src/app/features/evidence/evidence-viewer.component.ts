@@ -90,11 +90,11 @@ export class EvidenceViewerComponent implements OnInit {
         ? ((videoObj as Record<string, unknown>)['capitulos'] as Record<string, unknown>[])
         : current.clips;
     return rawCaps.map((cap) => ({
-      marcaTiempo: String(cap['marca_tiempo'] ?? '00:00'),
+      marcaTiempo: this.asText(cap['marca_tiempo'], '00:00'),
       inicioSeg: Number(cap['inicio_seg'] ?? 0),
-      horaReal: String(cap['hora_real'] ?? cap['hora'] ?? ''),
-      motivo: String(cap['motivo'] ?? 'INCIDENTE'),
-      clipOrigen: String(cap['clip_origen'] ?? cap['archivo'] ?? ''),
+      horaReal: this.asText(cap['hora_real'] ?? cap['hora']),
+      motivo: this.asText(cap['motivo'], 'INCIDENTE'),
+      clipOrigen: this.asText(cap['clip_origen'] ?? cap['archivo']),
     }));
   });
 
@@ -104,16 +104,16 @@ export class EvidenceViewerComponent implements OnInit {
     return raw
       .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
       .map((ev) => {
-        const clasif = String(ev['clasificacion'] ?? ev['origen_tipo'] ?? '');
+        const clasif = this.asText(ev['clasificacion'] ?? ev['origen_tipo']);
         const sospechoso =
           Boolean(ev['sospechoso']) || clasif.toUpperCase().includes('ORIGEN_EXTERNO_SOSPECHOSO');
         return {
-          accion: String(ev['accion'] ?? '[CTRL+V]'),
-          ventana: String(ev['ventana'] ?? ''),
+          accion: this.asText(ev['accion'], '[CTRL+V]'),
+          ventana: this.asText(ev['ventana']),
           clasificacion: clasif || (sospechoso ? 'ORIGEN_EXTERNO_SOSPECHOSO' : 'INTERNO_PT'),
           sospechoso,
-          origen: String(ev['proceso_origen'] ?? ev['origen'] ?? ''),
-          contenido: String(ev['contenido'] ?? ''),
+          origen: this.asText(ev['proceso_origen'] ?? ev['origen']),
+          contenido: this.asText(ev['contenido']),
         };
       });
   });
@@ -127,7 +127,7 @@ export class EvidenceViewerComponent implements OnInit {
     if (!raw) return [];
     return Object.entries(raw).map(([device, cmds]) => ({
       device,
-      commands: Array.isArray(cmds) ? cmds.map((c) => String(c)) : [],
+      commands: Array.isArray(cmds) ? cmds.map((c) => this.asText(c)) : [],
     }));
   });
 
@@ -136,17 +136,17 @@ export class EvidenceViewerComponent implements OnInit {
     const chapters = this.videoChapters();
     const rawList = this.extractRawAlerts(keylog);
     return rawList.map((al) => {
-      const clip = String(al['clip'] ?? '');
-      const hora = String(al['hora'] ?? '');
-      const motivo = String(al['motivo'] ?? 'ALERTA');
+      const clip = this.asText(al['clip']);
+      const hora = this.asText(al['hora']);
+      const motivo = this.asText(al['motivo'], 'ALERTA');
       const chapter = this.matchVideoChapter(chapters, clip, hora, motivo);
       return {
         hora,
         motivo,
-        proceso: String(al['proceso'] ?? ''),
-        ventana: String(al['ventana'] ?? ''),
+        proceso: this.asText(al['proceso']),
+        ventana: this.asText(al['ventana']),
         clip,
-        detalle: String(al['detalle'] ?? ''),
+        detalle: this.asText(al['detalle']),
         videoSeg: chapter ? chapter.inicioSeg : null,
         marcaTiempo: chapter ? chapter.marcaTiempo : null,
       };
@@ -206,5 +206,11 @@ export class EvidenceViewerComponent implements OnInit {
       if (byClip) return byClip;
     }
     return chapters.find((c) => c.horaReal === hora && c.motivo === motivo) ?? null;
+  }
+
+  private asText(value: unknown, fallback = ''): string {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    return fallback;
   }
 }

@@ -1,5 +1,5 @@
 import { Component, OnDestroy, effect, inject, input, output, signal } from '@angular/core';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DomSanitizer, SafeHtml, SafeResourceUrl } from '@angular/platform-browser';
 
 @Component({
   selector: 'app-file-preview-modal',
@@ -53,11 +53,11 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
                 <div class="binary-info">
                   <p class="muted">Renderizando documento .docx...</p>
                 </div>
-              } @else if (safeDocxUrl()) {
+              } @else if (safeDocxHtml()) {
                 <iframe
                   class="pdf-frame"
                   sandbox=""
-                  [src]="safeDocxUrl()"
+                  [srcdoc]="safeDocxHtml()"
                   title="Vista previa del documento Word (.docx)"
                 ></iframe>
               }
@@ -143,7 +143,6 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 export class FilePreviewModalComponent implements OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private activeObjectUrl: string | null = null;
-  private activeDocxUrl: string | null = null;
 
   readonly file = input<File | null>(null);
   readonly closed = output<void>();
@@ -152,7 +151,7 @@ export class FilePreviewModalComponent implements OnDestroy {
   protected readonly textContent = signal<string>('');
   protected readonly docxLoading = signal<boolean>(false);
   protected readonly safePdfUrl = signal<SafeResourceUrl | null>(null);
-  protected readonly safeDocxUrl = signal<SafeResourceUrl | null>(null);
+  protected readonly safeDocxHtml = signal<SafeHtml | null>(null);
   protected readonly downloadUrl = signal<SafeResourceUrl | null>(null);
   protected readonly binaryNote = signal<string>('');
 
@@ -212,14 +211,12 @@ export class FilePreviewModalComponent implements OnDestroy {
   private async renderDocxPreview(file: File): Promise<void> {
     this.docxLoading.set(true);
     try {
-      const mammoth = await import('mammoth');
+      const mod = await import('mammoth/mammoth.browser.min.js');
+      const mammoth = typeof mod.convertToHtml === 'function' ? mod : mod.default;
       const arrayBuffer = await file.arrayBuffer();
       const result = await mammoth.convertToHtml({ arrayBuffer });
       const htmlDoc = this.wrapDocxHtml(result.value);
-      const blobUrl = URL.createObjectURL(new Blob([htmlDoc], { type: 'text/html;charset=utf-8' }));
-      if (this.activeDocxUrl) URL.revokeObjectURL(this.activeDocxUrl);
-      this.activeDocxUrl = blobUrl;
-      this.safeDocxUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(blobUrl));
+      this.safeDocxHtml.set(this.sanitizer.bypassSecurityTrustHtml(htmlDoc));
     } catch {
       this.mode.set('binary');
       this.binaryNote.set('No se pudo renderizar la vista previa de este .docx. Puede descargarlo para revisarlo.');
@@ -251,13 +248,9 @@ export class FilePreviewModalComponent implements OnDestroy {
       URL.revokeObjectURL(this.activeObjectUrl);
       this.activeObjectUrl = null;
     }
-    if (this.activeDocxUrl) {
-      URL.revokeObjectURL(this.activeDocxUrl);
-      this.activeDocxUrl = null;
-    }
     this.downloadUrl.set(null);
     this.safePdfUrl.set(null);
-    this.safeDocxUrl.set(null);
+    this.safeDocxHtml.set(null);
     this.docxLoading.set(false);
   }
 }
