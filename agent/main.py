@@ -36,7 +36,7 @@ class OrquestadorAgente:
         self.monitor_usb, self.monitor_remotos = MonitorUSB(), MonitorProcesosRemotos()
         self.nombre_estudiante, self.nombre_sesion, self.token_actual, self.session_id = "", "", "", 0
         self.tiene_topologia_custom, self.tiene_instrucciones_srv = False, False
-        self.nombre_instrucciones_srv = ""
+        self.nombre_instrucciones_srv, self.motivo_anulacion = "", ""
         self.dominios_bloqueo: list[str] | None = None
         self.palabras_extra: tuple[str, ...] = ()
         self.carpeta_estudiante, self.carpeta_trabajo, self.ruta_pkt_asignado, self.ruta_instrucciones = Path("."), Path("."), None, None
@@ -139,6 +139,14 @@ class OrquestadorAgente:
 
     def _aplicar_orden_remota(self, orden: dict[str, Any] | None) -> None:
         if not orden: return
+        estado = str(orden.get("accion", "")).upper()
+        if estado in ("FINALIZADO_POR_DOCENTE", "ANULADO_POR_DOCENTE"):
+            self.motivo_anulacion = str(orden.get("motivo_anulacion", "")).strip()
+            if self.app.examen_activo:
+                self.app.disparar_finalizacion(estado)
+            elif self.app.en_espera_vlsm:
+                self._finalizar_examen(estado)
+            return
         if self.app.en_espera_vlsm and orden.get("habilitado"):
             restantes = int(orden.get("remaining_seconds", orden.get("duracion_segundos", 5400)))
             self._arrancar_examen_con_hora_fin(time.time() + restantes); return
@@ -148,8 +156,6 @@ class OrquestadorAgente:
             if abs(nueva_fin - self.app.hora_fin) > 4: self.app.sincronizar_hora_fin(nueva_fin)
         elif orden.get("delta_segundos"):
             self.app.ajustar_tiempo(int(orden["delta_segundos"]))
-        estado = str(orden.get("accion", "")).upper()
-        if estado in ("FINALIZADO_POR_DOCENTE", "ANULADO_POR_DOCENTE"): self.app.disparar_finalizacion(estado)
 
     def _lanzar_consulta_asincrona(self, callback: Any) -> None:
         if self._sondeo_activo: return
@@ -290,7 +296,12 @@ class OrquestadorAgente:
         archivos_pkt = listar_archivos_pkt(self.carpeta_estudiante)
         if not archivos_pkt: self._registrar_alerta("SIN_PKT", str(self.carpeta_trabajo), "verificador_pkt", volcar=False)
         self._guardar_checkpoint(motivo_cierre); limpiar_marca_sesion_activa()
-        msg = consolidar_y_empaquetar_entrega(self.carpeta_estudiante, self.nombre_estudiante, self.token_actual, self.mac_estacion, motivo_cierre, self.alertas_ventana, self.historial_ventanas, self.buffer_video.clips_generados, self.cierres_forzados, archivos_pkt)
+        msg = consolidar_y_empaquetar_entrega(
+            self.carpeta_estudiante, self.nombre_estudiante, self.token_actual, self.mac_estacion,
+            motivo_cierre, self.alertas_ventana, self.historial_ventanas,
+            self.buffer_video.clips_generados, self.cierres_forzados, archivos_pkt,
+            motivo_anulacion=self.motivo_anulacion,
+        )
         ruta_pkt = (self.carpeta_estudiante / archivos_pkt[0]) if archivos_pkt else None
         _ok, estado_subida = subir_evidencia_multipart(self.token_actual, self.carpeta_estudiante / "desarrollo_examen.json", self.carpeta_estudiante / f"entrega_{self.carpeta_estudiante.name}.zip", ruta_pkt)
         self.app.mostrar_fase_finalizacion(f"{msg}\n• Servidor: {estado_subida}", self.carpeta_estudiante, motivo_cierre != "ANULADO_POR_DOCENTE", self._salir)

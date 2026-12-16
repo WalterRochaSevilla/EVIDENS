@@ -12,6 +12,7 @@ class _StationLiveState:
     alerts: list[dict[str, Any]] = field(default_factory=list)
     pending_delta_sec: int = 0
     pending_action: str = ""
+    annulment_reason: str = ""
     closed_status: str = ""  # "finished" | "annulled"
     last_heartbeat_at: float = 0.0
 
@@ -74,13 +75,20 @@ def queue_time_delta(station_tokens: list[str], delta_seconds: int) -> None:
             state.pending_delta_sec += delta_seconds
 
 
-def queue_station_action(station_token: str, action: str) -> None:
+def queue_station_action(station_token: str, action: str, motivo: str = "") -> None:
     state = _get_or_create(station_token)
     state.pending_action = action
     if action == "ANULADO_POR_DOCENTE":
         state.closed_status = "annulled"
+        if motivo.strip():
+            state.annulment_reason = motivo.strip()
     elif action == "FINALIZADO_POR_DOCENTE":
         state.closed_status = "finished"
+
+
+def get_annulment_reason(station_token: str) -> str:
+    state = _LIVE_STATES.get(station_token.strip().upper())
+    return state.annulment_reason if state else ""
 
 
 def mark_station_closed(station_token: str, motivo_cierre: str) -> None:

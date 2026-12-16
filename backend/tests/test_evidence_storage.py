@@ -6,6 +6,9 @@ import types
 import zipfile
 from pathlib import Path
 
+import pytest
+from fastapi import HTTPException
+
 from app.services import evidence_service, storage_service
 
 
@@ -52,15 +55,30 @@ def test_descargas_al_vuelo_json_txt_y_video_en_cache(tmp_path: Path, monkeypatc
         "evidences/parcial_1/Ana/entrega_Ana.zip", zip_origen.read_bytes(), "application/zip"
     )
 
+    fake_session = types.SimpleNamespace(
+        id=1,
+        type="parcial",
+        config={
+            "teacher_id": 7,
+            "station_observations": {
+                "5": [{"hora": "17:02:00", "texto": "5 ptos menos por hablar", "docente": "Mgr. Redes"}]
+            },
+            "station_annulments": {"5": "Copia física confirmada"},
+        },
+    )
     fake_ev = types.SimpleNamespace(
         id=99,
+        token_id=5,
         pkt_file_path=clave_zip,
         keylog={
             "metadata": {"fecha_entrega": "2026-12-14 17:00:00", "estado_sesion": "FINALIZADO"},
             "dispositivos": {"Router0 (R1)": ["enable", "configure terminal", "no shutdown"]},
             "video": {"archivo": "resumen_incidentes.mp4", "capitulos": [{"inicio_seg": 5.0, "motivo": "GEMINI"}]},
         },
-        token_ref=types.SimpleNamespace(student=types.SimpleNamespace(name="Ana Perez")),
+        token_ref=types.SimpleNamespace(
+            student=types.SimpleNamespace(name="Ana Perez"),
+            session=fake_session,
+        ),
     )
 
     async def _fake_get_by_id(_db, _eid):
@@ -68,22 +86,35 @@ def test_descargas_al_vuelo_json_txt_y_video_en_cache(tmp_path: Path, monkeypatc
 
     monkeypatch.setattr(evidence_service.evidence_repository, "get_by_id", _fake_get_by_id)
 
-    raw_json, fn_json, mt_json = asyncio.run(evidence_service.resolve_text_download(None, 99, "json"))  # type: ignore[arg-type]
+    raw_json, fn_json, mt_json = asyncio.run(evidence_service.resolve_text_download(None, 99, "json", 7))  # type: ignore[arg-type]
     assert fn_json == "desarrollo_Ana_Perez.json"
     assert mt_json == "application/json"
-    assert "Router0 (R1)" in json.loads(raw_json.decode("utf-8"))["dispositivos"]
+    parsed_json = json.loads(raw_json.decode("utf-8"))
+    assert "Router0 (R1)" in parsed_json["dispositivos"]
+    assert parsed_json["observaciones_docente"][0]["texto"] == "5 ptos menos por hablar"
+    assert parsed_json["metadata"]["motivo_anulacion"] == "Copia física confirmada"
 
-    raw_txt, fn_txt, mt_txt = asyncio.run(evidence_service.resolve_text_download(None, 99, "txt"))  # type: ignore[arg-type]
+    raw_txt, fn_txt, mt_txt = asyncio.run(evidence_service.resolve_text_download(None, 99, "txt", 7))  # type: ignore[arg-type]
     assert fn_txt == "comandos_Ana_Perez.txt"
     assert "text/plain" in mt_txt
     texto = raw_txt.decode("utf-8")
     assert "[Router0 (R1)]" in texto and "configure terminal" in texto
+    assert "5 ptos menos por hablar" in texto
+    assert "Copia física confirmada" in texto
 
-    ruta_video, mt_video = asyncio.run(evidence_service.resolve_binary_download(None, 99, "video"))  # type: ignore[arg-type]
+    # Otro docente no puede descargar evidencias ajenas
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(evidence_service.resolve_text_download(None, 99, "json", 88))  # type: ignore[arg-type]
+    assert exc_info.value.status_code == 403
+
+    ruta_video, mt_video = asyncio.run(evidence_service.resolve_binary_download(None, 99, "video", 7))  # type: ignore[arg-type]
     assert mt_video == "video/mp4"
     assert ruta_video.name == "resumen_incidentes.mp4"
     assert ruta_video.exists()
 
     # Segunda llamada sirve directamente desde caché temporal
-    ruta_video_2, _ = asyncio.run(evidence_service.resolve_binary_download(None, 99, "video"))  # type: ignore[arg-type]
+    ruta_video_2, _ = asyncio.run(evidence_service.resolve_binary_download(None, 99, "video", 7))  # type: ignore[arg-type]
     assert ruta_video_2 == ruta_video
+    assert storage_service.carpeta_tipo_examen("parcial_1") == "parciales"
+    assert storage_service.carpeta_tipo_examen("recuperatorio") == "recuperatorios"
+    assert storage_service.carpeta_tipo_examen("final") == "finales"

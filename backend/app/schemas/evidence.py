@@ -15,6 +15,20 @@ class StationAlertItem(BaseModel):
     detalle: str = ""
 
 
+class ObservationItem(BaseModel):
+    hora: str = ""
+    texto: str = Field(..., min_length=1, max_length=500)
+    docente: str = ""
+
+
+class ObservationCreateRequest(BaseModel):
+    texto: str = Field(..., min_length=1, max_length=500)
+
+
+class AnnulStationRequest(BaseModel):
+    motivo: str = Field(default="", max_length=300)
+
+
 class TimeAdjustRequest(BaseModel):
     delta_minutes: int = Field(..., ge=-120, le=120)
 
@@ -36,6 +50,8 @@ class EvidenceItemResponse(BaseModel):
     has_zip: bool
     has_pkt: bool
     has_video: bool = False
+    annulment_reason: str = ""
+    observations: list[ObservationItem] = Field(default_factory=list)
     keylog: dict[str, Any]
     clips: list[dict[str, Any]]
 
@@ -43,6 +59,7 @@ class EvidenceItemResponse(BaseModel):
 class SessionEvidenceGroupResponse(BaseModel):
     session_id: int
     session_name: str
+    exam_type: str = "parcial"
     is_active: bool
     started_at: datetime | None
     ended_at: datetime | None

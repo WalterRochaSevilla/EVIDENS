@@ -14,6 +14,18 @@ def _es_r2() -> bool:
     return settings.storage_backend.strip().lower() == "r2"
 
 
+def carpeta_tipo_examen(exam_type: str) -> str:
+    """Mapea el tipo de sesión a su carpeta raíz ordenada en almacenamiento local / R2."""
+    tipo = (exam_type or "").strip().lower()
+    if tipo.startswith("parcial"):
+        return "parciales"
+    if tipo.startswith("recuperatorio"):
+        return "recuperatorios"
+    if tipo.startswith("final"):
+        return "finales"
+    return "otros"
+
+
 def _normalizar_clave(key: str) -> str:
     return key.replace("\\", "/").lstrip("/")
 

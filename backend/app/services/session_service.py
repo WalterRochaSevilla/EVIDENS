@@ -1,4 +1,4 @@
-"""Lógica de negocio del ciclo de vida de sesiones de examen (una sesión activa a la vez)."""
+"""Lógica de negocio del ciclo de vida de sesiones de examen (aisladas por docente)."""
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -7,6 +7,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exam_session import ExamSession
+from app.models.user import User
 from app.repositories import session_repository, token_repository
 from app.schemas.session import (
     ExamSessionCreate,
@@ -15,6 +16,31 @@ from app.schemas.session import (
 )
 from app.services import monitor_state
 from app.services.ws_manager import ws_manager
+
+
+def session_belongs_to_teacher(session: ExamSession | None, teacher_id: int) -> bool:
+    """Retorna True solo si la sesión fue creada por teacher_id (sesiones legacy sin dueño quedan ocultas)."""
+    if session is None:
+        return False
+    cfg = session.config or {}
+    owner_id = cfg.get("teacher_id")
+    if owner_id is None:
+        return False
+    try:
+        return int(owner_id) == int(teacher_id)
+    except (TypeError, ValueError):
+        return False
+
+
+def require_session_owner(session: ExamSession | None, teacher_id: int) -> ExamSession:
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+    if not session_belongs_to_teacher(session, teacher_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tiene permisos para acceder a esta sesión.",
+        )
+    return session
 
 
 def calcular_segundos_restantes(session: ExamSession) -> int:
@@ -48,23 +74,35 @@ def _session_a_schema(session: ExamSession) -> ExamSessionResponse:
     )
 
 
-async def create_session(db: AsyncSession, payload: ExamSessionCreate) -> ExamSessionResponse:
-    activa = await session_repository.get_active_session(db)
-    if activa is not None:
+async def create_session(
+    db: AsyncSession, payload: ExamSessionCreate, teacher: User
+) -> ExamSessionResponse:
+    activas = await session_repository.list_active_sessions(db)
+    if any(session_belongs_to_teacher(s, teacher.id) for s in activas):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Ya existe una sesión de examen activa. Finalícela antes de crear otra.",
+            detail="Ya tiene una sesión de examen activa. Finalícela antes de crear otra.",
+        )
+    token_limpio = payload.general_token.strip().upper()
+    if any(str((s.config or {}).get("general_token", "")).strip().upper() == token_limpio for s in activas):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El código general ya está en uso por otra sesión activa. Genere otro código.",
         )
 
     config_data: dict[str, Any] = {
+        "teacher_id": teacher.id,
+        "teacher_email": teacher.email,
         "name": payload.name.strip(),
-        "general_token": payload.general_token.strip().upper(),
+        "general_token": token_limpio,
         "duration_minutes": payload.duration_minutes,
         "vlsm_groups": [g.model_dump() for g in payload.vlsm_groups],
         "instructions_file_name": payload.instructions_file_name,
         "topology_file_name": payload.topology_file_name,
         "blocked_domains": payload.blocked_domains,
         "monitored_keywords": payload.monitored_keywords,
+        "station_observations": {},
+        "station_annulments": {},
     }
     nueva = ExamSession(
         type=payload.type,
@@ -76,31 +114,30 @@ async def create_session(db: AsyncSession, payload: ExamSessionCreate) -> ExamSe
     return _session_a_schema(guardada)
 
 
-async def get_active_session(db: AsyncSession) -> ExamSessionResponse | None:
-    activa = await session_repository.get_active_session(db)
-    return _session_a_schema(activa) if activa else None
+async def get_active_session(db: AsyncSession, teacher_id: int) -> ExamSessionResponse | None:
+    activas = await session_repository.list_active_sessions(db)
+    propia = next((s for s in activas if session_belongs_to_teacher(s, teacher_id)), None)
+    return _session_a_schema(propia) if propia else None
 
 
-async def finish_session(db: AsyncSession, session_id: int) -> ExamSessionResponse:
-    session = await session_repository.get_session_by_id(db, session_id)
-    if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+async def finish_session(
+    db: AsyncSession, session_id: int, teacher_id: int
+) -> ExamSessionResponse:
+    session = require_session_owner(await session_repository.get_session_by_id(db, session_id), teacher_id)
     session.ended_at = datetime.now(timezone.utc)
     guardada = await session_repository.save_session(db, session)
     return _session_a_schema(guardada)
 
 
-async def list_finished_sessions(db: AsyncSession) -> list[ExamSessionResponse]:
+async def list_finished_sessions(db: AsyncSession, teacher_id: int) -> list[ExamSessionResponse]:
     sesiones = await session_repository.list_finished_sessions(db)
-    return [_session_a_schema(s) for s in sesiones]
+    return [_session_a_schema(s) for s in sesiones if session_belongs_to_teacher(s, teacher_id)]
 
 
 async def adjust_session_time(
-    db: AsyncSession, session_id: int, delta_minutes: int
+    db: AsyncSession, session_id: int, delta_minutes: int, teacher_id: int
 ) -> ExamSessionResponse:
-    session = await session_repository.get_session_by_id(db, session_id)
-    if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+    session = require_session_owner(await session_repository.get_session_by_id(db, session_id), teacher_id)
     cfg = dict(session.config or {})
     nueva_duracion = max(10, min(300, int(cfg.get("duration_minutes", 90)) + delta_minutes))
     cfg["duration_minutes"] = nueva_duracion

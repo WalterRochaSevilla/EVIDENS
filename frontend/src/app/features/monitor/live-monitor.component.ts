@@ -97,7 +97,8 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
           [vlsmGroups]="session.vlsm_groups"
           (enableRequested)="sessionService.enableStation($event)"
           (finishRequested)="sessionService.finishStation($event)"
-          (annulRequested)="sessionService.annulStation($event)"
+          (annulRequested)="sessionService.annulStation($event.tokenId, $event.motivo)"
+          (observationRequested)="sessionService.addStationObservation($event.tokenId, $event.texto)"
         />
       } @else if (sessionService.stations().length === 0) {
         <div class="ev-card empty">
@@ -152,7 +153,8 @@ type MonitorViewMode = 'map' | 'grid' | 'list';
                 (closed)="selectedTokenId.set(null)"
                 (enableRequested)="sessionService.enableStation($event)"
                 (finishRequested)="sessionService.finishStation($event)"
-                (annulRequested)="sessionService.annulStation($event)"
+                (annulRequested)="sessionService.annulStation($event.tokenId, $event.motivo)"
+                (observationRequested)="sessionService.addStationObservation($event.tokenId, $event.texto)"
               />
             </aside>
           }

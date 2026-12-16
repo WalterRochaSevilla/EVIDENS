@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 
 from app.core.database import SessionFactory
-from app.repositories import token_repository
+from app.repositories import session_repository, token_repository
 from app.services import auth_service, monitor_state, session_service
 from app.services.ws_manager import ws_manager
 
@@ -87,7 +87,9 @@ async def ws_monitor_teacher(
 ) -> None:
     try:
         async with SessionFactory() as db:
-            await auth_service.resolve_teacher_from_token(db, token)
+            teacher = await auth_service.resolve_teacher_from_token(db, token)
+            session = await session_repository.get_session_by_id(db, session_id)
+            session_service.require_session_owner(session, teacher.id)
     except HTTPException:
         await websocket.close(code=1008)
         return

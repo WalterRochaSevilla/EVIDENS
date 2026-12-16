@@ -7,7 +7,11 @@ import {
   mapStationsToLabSeats,
 } from '../../core/data/lab-layout';
 import { StationSummary, VlsmGroup } from '../../core/models/system.model';
-import { StationInspectorComponent } from './station-inspector.component';
+import {
+  AnnulRequestPayload,
+  ObservationRequestPayload,
+  StationInspectorComponent,
+} from './station-inspector.component';
 
 const MAC_MAP_KEY = 'evidens_lab_mac_map';
 
@@ -95,6 +99,7 @@ const MAC_MAP_KEY = 'evidens_lab_mac_map';
               (enableRequested)="enableRequested.emit($event)"
               (finishRequested)="finishRequested.emit($event)"
               (annulRequested)="annulRequested.emit($event)"
+              (observationRequested)="observationRequested.emit($event)"
             />
           } @else {
             <div class="insp-head">
@@ -215,7 +220,8 @@ export class LabMapComponent {
   readonly vlsmGroups = input<readonly VlsmGroup[]>([]);
   readonly enableRequested = output<number>();
   readonly finishRequested = output<number>();
-  readonly annulRequested = output<number>();
+  readonly annulRequested = output<AnnulRequestPayload>();
+  readonly observationRequested = output<ObservationRequestPayload>();
 
   protected readonly seatMacMap = signal<Record<string, string>>(this.loadMacMap());
   protected readonly selectedSeatId = signal<string | null>(null);

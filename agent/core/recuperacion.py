@@ -158,6 +158,7 @@ def consolidar_y_empaquetar_entrega(
     clips: list[dict[str, Any]],
     cierres_forzados: list[str],
     archivos_pkt: list[str],
+    motivo_anulacion: str = "",
 ) -> str:
     """Consolida eventos en JSON compacto firmado (JSONB), exporta 2 TXT + MP4 y empaqueta ZIP."""
     eventos_totales = cargar_eventos_jsonl(carpeta_estudiante)
@@ -168,16 +169,21 @@ def consolidar_y_empaquetar_entrega(
     evidencia["archivos_pkt"] = archivos_pkt
     if cierres_forzados:
         evidencia["recuperaciones"] = cierres_forzados
-    evidencia["metadata"] = {
+    metadata: dict[str, Any] = {
         "estudiante": nombre, "token": token, "station_mac": mac,
         "estado_sesion": motivo_cierre, "fecha_entrega": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
+    if motivo_anulacion.strip():
+        metadata["motivo_anulacion"] = motivo_anulacion.strip()
+    evidencia["metadata"] = metadata
     ruta_zip, hash_json = guardar_desarrollo_y_empaquetar_zip(carpeta_estudiante, evidencia)
     total_cmds = sum(len(v) for v in evidencia["dispositivos"].values())
     linea_video = f"• Video consolidado: {video_resumen['archivo']} ({video_resumen['duracion_total_seg']} s)\n" if video_resumen else ""
+    linea_anul = f"• Motivo de anulación: {motivo_anulacion.strip()}\n" if motivo_anulacion.strip() else ""
     return (
         f"Sesión concluida ({motivo_cierre}). Packet Tracer guardado y cerrado.\n\n"
         f"• Estudiante: {nombre}\n"
+        f"{linea_anul}"
         f"• Dispositivos PT: {len(evidencia['dispositivos'])} | Comandos CLI: {total_cmds}\n"
         f"• Archivos .pkt: {len(archivos_pkt)} | Alertas: {len(alertas_ventana)} | Clips: {len(clips)}\n"
         f"{linea_video}"

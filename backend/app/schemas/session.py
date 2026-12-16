@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.evidence import StationAlertItem
+from app.schemas.evidence import ObservationItem, StationAlertItem
 
 ExamTypeLiteral = Literal["parcial", "parcial_1", "parcial_2", "recuperatorio", "final"]
 
@@ -81,6 +81,8 @@ class StationSummaryResponse(BaseModel):
     is_online: bool = True
     alert_count: int = 0
     alerts: list[StationAlertItem] = Field(default_factory=list)
+    observations: list[ObservationItem] = Field(default_factory=list)
+    annulment_reason: str = ""
     has_evidence: bool = False
     evidence_id: int | None = None
 
@@ -90,4 +92,5 @@ class StationControlResponse(BaseModel):
     duracion_segundos: int
     remaining_seconds: int = 0
     accion: str = ""
+    motivo_anulacion: str = ""
     delta_segundos: int = 0

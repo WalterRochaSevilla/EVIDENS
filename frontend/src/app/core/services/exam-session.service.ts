@@ -286,8 +286,27 @@ export class ExamSessionService {
     this.postStationUpdate(`${this.baseUrl}/stations/${tokenId}/finish`, {});
   }
 
-  annulStation(tokenId: number): void {
-    this.postStationUpdate(`${this.baseUrl}/stations/${tokenId}/annul`, {});
+  annulStation(tokenId: number, motivo = ''): void {
+    this.postStationUpdate(`${this.baseUrl}/stations/${tokenId}/annul`, {
+      motivo: motivo.trim(),
+    });
+  }
+
+  addStationObservation(tokenId: number, texto: string, refreshEvidences = false): void {
+    const clean = texto.trim();
+    if (!clean) return;
+    this.http
+      .post<StationSummary>(`${this.baseUrl}/stations/${tokenId}/observations`, { texto: clean })
+      .pipe(catchError(() => of(null)))
+      .subscribe((updated) => {
+        if (!updated) return;
+        this.stationsSignal.update((list) =>
+          list.map((s) => (s.token_id === updated.token_id ? updated : s))
+        );
+        if (refreshEvidences) {
+          this.loadEvidences();
+        }
+      });
   }
 
   adjustStationTime(tokenId: number, deltaMinutes: number): void {

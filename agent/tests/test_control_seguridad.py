@@ -112,8 +112,8 @@ def test_gestor_pkt_aborta_ctrl_s_si_foco_no_es_packet_tracer(monkeypatch) -> No
     monkeypatch.setattr(gestor_pkt, "_enviar_enter", lambda: acciones_teclado.append("ENTER"))
 
     assert gestor_pkt.guardar_y_cerrar_packet_tracer() is False
-    assert intentos_foco["n"] == 3
-    assert pausas == [0.3, 0.3, 0.3]
+    assert intentos_foco["n"] == 5
+    assert pausas == [0.25, 0.25, 0.25, 0.25, 0.25]
     assert acciones_teclado == []
 
 
@@ -151,6 +151,46 @@ def test_gestor_pkt_envia_ctrl_s_solo_con_foco_en_packet_tracer(monkeypatch) -> 
     assert gestor_pkt.guardar_y_cerrar_packet_tracer() is True
     # Solo se envió Ctrl+S cuando tenía foco en Packet Tracer; Enter se omitió al perder foco
     assert acciones_teclado == ["CTRL+S"]
+
+
+def test_gestor_pkt_selecciona_ventana_principal_y_transfiere_foco_con_attach(monkeypatch) -> None:
+    ventanas = [(10, "Router0"), (20, "Switch1"), (30, "Cisco Packet Tracer - Rocha.pkt")]
+    principal = gestor_pkt.localizar_ventana_principal_pt(ventanas)
+    assert principal == (30, "Cisco Packet Tracer - Rocha.pkt")
+    assert gestor_pkt.localizar_ventana_principal_pt([(10, "Router0")]) is None
+
+    attach_calls: list[tuple[int, int, bool]] = []
+    fg_actual = {"hwnd": 999}
+
+    class _FakeUser32Attach:
+        def GetForegroundWindow(self) -> int:
+            return fg_actual["hwnd"]
+
+        def GetWindowThreadProcessId(self, hwnd: int, _pid: object) -> int:
+            return 200 if hwnd == 30 else 300
+
+        def AttachThreadInput(self, tid1: int, tid2: int, attach: bool) -> int:
+            attach_calls.append((tid1, tid2, bool(attach)))
+            return 1
+
+        def ShowWindow(self, _h: int, _cmd: int) -> int:
+            return 1
+
+        def BringWindowToTop(self, _h: int) -> int:
+            return 1
+
+        def SetForegroundWindow(self, hwnd: int) -> int:
+            fg_actual["hwnd"] = hwnd
+            return 1
+
+    monkeypatch.setattr(gestor_pkt, "_user32", _FakeUser32Attach())
+    monkeypatch.setattr(gestor_pkt, "_kernel32", types.SimpleNamespace(GetCurrentThreadId=lambda: 100))
+    monkeypatch.setattr(gestor_pkt, "_obtener_proceso_hwnd", lambda h: "packettracer.exe" if h == 30 else "brave.exe")
+    monkeypatch.setattr(gestor_pkt.time, "sleep", lambda _s: None)
+
+    assert gestor_pkt._enfocar_packet_tracer(30) is True
+    assert any(c[2] is True for c in attach_calls)
+    assert any(c[2] is False for c in attach_calls)
 
 
 def test_hosts_nunca_bloquea_dominios_cisco_y_compatibilidad_pkt(tmp_path: Path, monkeypatch) -> None:

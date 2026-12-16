@@ -6,16 +6,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.exam_session import ExamSession
 
 
-async def get_active_session(db: AsyncSession) -> ExamSession | None:
-    """Devuelve la sesión actualmente en curso (ended_at IS NULL), si existe."""
+async def list_active_sessions(db: AsyncSession) -> list[ExamSession]:
+    """Devuelve todas las sesiones actualmente en curso (ended_at IS NULL)."""
     stmt = (
         select(ExamSession)
         .where(ExamSession.ended_at.is_(None))
         .order_by(ExamSession.id.desc())
-        .limit(1)
     )
     result = await db.execute(stmt)
-    return result.scalar_one_or_none()
+    return list(result.scalars().all())
+
+
+async def get_active_session(db: AsyncSession) -> ExamSession | None:
+    """Devuelve la sesión más reciente actualmente en curso (ended_at IS NULL), si existe."""
+    activas = await list_active_sessions(db)
+    return activas[0] if activas else None
 
 
 async def get_session_by_id(db: AsyncSession, session_id: int) -> ExamSession | None:

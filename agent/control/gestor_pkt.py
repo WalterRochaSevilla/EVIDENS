@@ -1,4 +1,4 @@
-"""Guardado automático (Ctrl+S), detección de versión y cierre seguro de Cisco Packet Tracer."""
+"""Guardado automático (Ctrl+S), transferencia de foco Win32 y cierre seguro de Packet Tracer."""
 
 import ctypes
 import ctypes.wintypes
@@ -28,17 +28,21 @@ _DIALOGOS_INCOMPATIBILIDAD = (
     "no se puede abrir",
 )
 _DIALOGOS_GUARDAR = ("save file", "save as", "guardar como", "guardar")
+_DIALOGOS_CONFIRMAR_CIERRE = ("save changes", "guardar cambios", "packet tracer")
 _VERSION_RUTA_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
 
 _user32 = ctypes.windll.user32
+_kernel32 = ctypes.windll.kernel32
 _user32.IsWindowVisible.argtypes = [ctypes.wintypes.HWND]
 _user32.GetForegroundWindow.restype = ctypes.wintypes.HWND
 _user32.GetWindowThreadProcessId.argtypes = [ctypes.wintypes.HWND, ctypes.POINTER(ctypes.wintypes.DWORD)]
+_user32.GetWindowThreadProcessId.restype = ctypes.wintypes.DWORD
 _user32.GetWindowTextLengthW.argtypes = [ctypes.wintypes.HWND]
 _user32.GetWindowTextW.argtypes = [ctypes.wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int]
 _user32.ShowWindow.argtypes = [ctypes.wintypes.HWND, ctypes.c_int]
 _user32.BringWindowToTop.argtypes = [ctypes.wintypes.HWND]
 _user32.SetForegroundWindow.argtypes = [ctypes.wintypes.HWND]
+_user32.AttachThreadInput.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.DWORD, ctypes.wintypes.BOOL]
 _user32.PostMessageW.argtypes = [ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM]
 
 
@@ -108,6 +112,14 @@ def _buscar_ventanas_packet_tracer() -> list[tuple[int, str]]:
     return resultados
 
 
+def localizar_ventana_principal_pt(ventanas: list[tuple[int, str]]) -> tuple[int, str] | None:
+    """Localiza específicamente la ventana principal (título iniciando con Cisco Packet Tracer)."""
+    for hwnd, titulo in ventanas:
+        if titulo.strip().lower().startswith("cisco packet tracer"):
+            return hwnd, titulo
+    return None
+
+
 def packet_tracer_esta_abierto() -> bool:
     return bool(_buscar_ventanas_packet_tracer())
 
@@ -140,7 +152,6 @@ def _leer_version_archivo_win32(ruta: Path) -> str:
 
 
 def obtener_version_packet_tracer() -> str:
-    """Lee la versión instalada de PacketTracer.exe si está disponible en el equipo."""
     try:
         ruta = _localizar_exe_packet_tracer()
         return _leer_version_archivo_win32(ruta) if ruta else ""
@@ -166,7 +177,6 @@ def _es_dialogo_guardar(titulo: str) -> bool:
 def inspeccionar_compatibilidad_packet_tracer(
     ruta_pkt_esperado: Path | None = None,
 ) -> dict[str, str] | None:
-    """Detecta diálogo de versión incompatible o apertura de Packet Tracer sin archivo asignado."""
     ventanas = _buscar_ventanas_packet_tracer()
     if not ventanas:
         return None
@@ -179,12 +189,12 @@ def inspeccionar_compatibilidad_packet_tracer(
                 "detalle": f"Diálogo «{titulo}» detectado al abrir topología | Packet Tracer local: v{ver}",
             }
     if ruta_pkt_esperado is not None:
-        principal = next((t for _h, t in ventanas if "cisco packet tracer" in t.lower()), "")
-        if principal and _es_titulo_sin_archivo(principal):
+        principal = localizar_ventana_principal_pt(ventanas)
+        if principal and _es_titulo_sin_archivo(principal[1]):
             ver = obtener_version_packet_tracer() or "no detectada"
             return {
                 "motivo": "PT_VERSION_INCOMPATIBLE",
-                "ventana": principal,
+                "ventana": principal[1],
                 "detalle": (
                     f"Packet Tracer abrió sin archivo asignado ({ruta_pkt_esperado.name}) "
                     f"| Versión PT local: v{ver}"
@@ -193,11 +203,32 @@ def inspeccionar_compatibilidad_packet_tracer(
     return None
 
 
-def _enfocar_packet_tracer(hwnd: int, intentos: int = 3, pausa: float = 0.3) -> bool:
-    for _ in range(intentos):
+def _adjuntar_hilos_y_enfocar(hwnd: int) -> None:
+    attach = getattr(_user32, "AttachThreadInput", None)
+    get_tid = getattr(_user32, "GetWindowThreadProcessId", None)
+    get_cur = getattr(_kernel32, "GetCurrentThreadId", None)
+    fg_hwnd = int(_user32.GetForegroundWindow() or 0)
+    fg_tid = int(get_tid(fg_hwnd, None) or 0) if (attach and get_tid and fg_hwnd) else 0
+    pt_tid = int(get_tid(hwnd, None) or 0) if (attach and get_tid) else 0
+    cur_tid = int(get_cur() or 0) if (attach and get_cur) else 0
+
+    adj_cur = bool(attach and cur_tid and pt_tid and cur_tid != pt_tid and attach(cur_tid, pt_tid, True))
+    adj_fg = bool(attach and fg_tid and pt_tid and fg_tid not in (pt_tid, cur_tid) and attach(fg_tid, pt_tid, True))
+    try:
         _user32.ShowWindow(hwnd, _SW_RESTORE)
         _user32.BringWindowToTop(hwnd)
         _user32.SetForegroundWindow(hwnd)
+    finally:
+        if adj_fg and attach:
+            attach(fg_tid, pt_tid, False)
+        if adj_cur and attach:
+            attach(cur_tid, pt_tid, False)
+
+
+def _enfocar_packet_tracer(hwnd: int, intentos: int = 5, pausa: float = 0.25) -> bool:
+    """Transfiere el foco Win32 a Packet Tracer con AttachThreadInput y hasta 5 reintentos."""
+    for _ in range(intentos):
+        _adjuntar_hilos_y_enfocar(hwnd)
         time.sleep(pausa)
         if ventana_activa_es_packet_tracer():
             return True
@@ -232,8 +263,7 @@ def _completar_dialogo_guardar_si_aparece(ruta_pkt: Path | None) -> bool:
         return False
     time.sleep(0.35)
     ventanas = _buscar_ventanas_packet_tracer()
-    hay_dialogo = any(_es_dialogo_guardar(t) for _h, t in ventanas)
-    if not hay_dialogo or not ventana_activa_es_packet_tracer():
+    if not any(_es_dialogo_guardar(t) for _h, t in ventanas) or not ventana_activa_es_packet_tracer():
         return False
     _escribir_ruta_unicode(str(ruta_pkt.resolve()))
     time.sleep(0.1)
@@ -255,49 +285,66 @@ def _esperar_escritura_pkt(ruta_pkt: Path | None, mtime_inicial: float) -> bool:
         time.sleep(0.2)
         if ruta_pkt.exists() and ruta_pkt.stat().st_size > 0 and ruta_pkt.stat().st_mtime > mtime_inicial:
             return True
-    return ruta_pkt.exists() and ruta_pkt.stat().st_size > 0 and mtime_inicial == 0.0
+    return False
 
 
-def _cerrar_y_confirmar_si_enfocado(hwnd_principal: int) -> None:
+def _cerrar_y_confirmar_si_enfocado(hwnd_principal: int, ruta_pkt: Path | None = None) -> None:
     _user32.PostMessageW(hwnd_principal, _WM_CLOSE, 0, 0)
-    time.sleep(0.7)
+    time.sleep(0.6)
+    if not _hay_packet_tracer_activo():
+        return
+    if not ventana_activa_es_packet_tracer():
+        _enfocar_packet_tracer(hwnd_principal, intentos=2, pausa=0.2)
     if _hay_packet_tracer_activo() and ventana_activa_es_packet_tracer():
         _enviar_enter()
+        _completar_dialogo_guardar_si_aparece(ruta_pkt)
         for _ in range(10):
             time.sleep(0.25)
             if not _hay_packet_tracer_activo():
                 return
 
 
-def guardar_y_cerrar_packet_tracer_con_estado(ruta_pkt: Path | None = None) -> tuple[bool, str]:
-    """Enfoca Packet Tracer, guarda con Ctrl+S (completando Save As si aparece) y verifica el .pkt."""
-    ventanas = _buscar_ventanas_packet_tracer()
-    if not ventanas:
-        return False, "Packet Tracer no tenía ventanas abiertas al momento de entregar."
+def _validar_pkt_final(
+    ruta_pkt: Path | None, mtime_modificado: bool, incompat: dict[str, str] | None
+) -> bool:
+    if ruta_pkt is None:
+        return True
+    if not ruta_pkt.exists() or ruta_pkt.stat().st_size <= 0:
+        return False
+    if incompat is not None and not mtime_modificado:
+        return False
+    return True
 
-    hwnd_principal = next(
-        (h for h, t in ventanas if "cisco packet tracer" in t.lower()), ventanas[0][0]
-    )
+
+def guardar_y_cerrar_packet_tracer_con_estado(ruta_pkt: Path | None = None) -> tuple[bool, str]:
+    """Localiza la ventana principal de PT, transfiere el foco, ejecuta Ctrl+S y cierra seguro."""
+    ventanas = _buscar_ventanas_packet_tracer()
+    principal = localizar_ventana_principal_pt(ventanas)
+    if principal is None:
+        return False, "No se encontró la ventana principal de Cisco Packet Tracer abierta."
+
+    hwnd_principal, _titulo = principal
     incompat = inspeccionar_compatibilidad_packet_tracer(ruta_pkt)
     mtime_inicial = ruta_pkt.stat().st_mtime if (ruta_pkt and ruta_pkt.exists()) else 0.0
 
     try:
         if not _enfocar_packet_tracer(hwnd_principal) or not ventana_activa_es_packet_tracer():
-            return False, "No se pudo enfocar la ventana de Packet Tracer para enviar Ctrl+S."
+            return False, "No se pudo transferir el foco a Cisco Packet Tracer tras 5 intentos."
         _enviar_ctrl_s()
         _completar_dialogo_guardar_si_aparece(ruta_pkt)
-        guardado_ok = _esperar_escritura_pkt(ruta_pkt, mtime_inicial)
-        _cerrar_y_confirmar_si_enfocado(hwnd_principal)
-        if not guardado_ok:
+        mtime_cambio = _esperar_escritura_pkt(ruta_pkt, mtime_inicial)
+        _cerrar_y_confirmar_si_enfocado(hwnd_principal, ruta_pkt)
+        if ruta_pkt and not mtime_cambio and ruta_pkt.exists() and ruta_pkt.stat().st_mtime > mtime_inicial:
+            mtime_cambio = True
+        if not _validar_pkt_final(ruta_pkt, mtime_cambio, incompat):
             extra = f" ({incompat['detalle']})" if incompat else ""
             nombre = ruta_pkt.name if ruta_pkt else "archivo .pkt"
-            return False, f"No se verificó actualización válida en {nombre} tras Ctrl+S{extra}."
+            return False, f"No se verificó un archivo válido en {nombre} tras guardar{extra}."
         return True, ""
     except Exception as exc:
         return False, f"Error al guardar/cerrar Packet Tracer: {exc}"
 
 
 def guardar_y_cerrar_packet_tracer(ruta_pkt: Path | None = None) -> bool:
-    """Enfoca Packet Tracer verificando foco real, ejecuta Ctrl+S y cierra de forma segura."""
     ok, _detalle = guardar_y_cerrar_packet_tracer_con_estado(ruta_pkt)
     return ok

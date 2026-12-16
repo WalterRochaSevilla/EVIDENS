@@ -7,7 +7,7 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories import session_repository
-from app.services import storage_service
+from app.services import session_service, storage_service
 
 _ALLOWED_INSTRUCTIONS_EXT = {".pdf", ".docx", ".doc"}
 _ALLOWED_TOPOLOGY_EXT = {".pkt"}
@@ -40,10 +40,11 @@ async def save_session_files(
     session_id: int,
     instructions_file: UploadFile | None,
     topology_file: UploadFile | None,
+    teacher_id: int,
 ) -> dict[str, str | None]:
-    session = await session_repository.get_session_by_id(db, session_id)
-    if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+    session = session_service.require_session_owner(
+        await session_repository.get_session_by_id(db, session_id), teacher_id
+    )
 
     cfg = dict(session.config or {})
 

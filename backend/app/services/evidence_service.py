@@ -1,4 +1,4 @@
-"""Lógica de negocio para recepción Multipart sin duplicación, caché temporal y descargas."""
+"""Lógica de negocio para evidencias por docente, carpetas ordenadas, observaciones y descargas."""
 
 import hashlib
 import json
@@ -12,8 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.evidence_package import EvidencePackage
 from app.repositories import evidence_repository, token_repository
-from app.schemas.evidence import EvidenceItemResponse, SessionEvidenceGroupResponse
-from app.services import monitor_state, storage_service
+from app.schemas.evidence import (
+    EvidenceItemResponse,
+    ObservationItem,
+    SessionEvidenceGroupResponse,
+)
+from app.services import monitor_state, session_service, storage_service, token_service
 from app.services.ws_manager import ws_manager
 
 
@@ -52,6 +56,13 @@ def _evidencia_a_schema(ev: EvidencePackage) -> EvidenceItemResponse:
     clips = ev.clips if isinstance(ev.clips, list) else []
     has_zip = bool(ev.pkt_file_path)
     has_pkt = bool(keylog.get("archivos_pkt")) and has_zip
+    obs = token_service.leer_observaciones_estacion(cfg, ev.token_id)
+    motivo_anul = token_service.leer_motivo_anulacion(cfg, ev.token_id) or str(
+        meta.get("motivo_anulacion", "")
+    ).strip()
+    estado = str(meta.get("estado_sesion", "FINALIZADO"))
+    if motivo_anul and "ANULAD" not in estado.upper():
+        estado = "ANULADO_POR_DOCENTE"
     return EvidenceItemResponse(
         id=ev.id,
         token_id=ev.token_id,
@@ -61,7 +72,7 @@ def _evidencia_a_schema(ev: EvidencePackage) -> EvidenceItemResponse:
         vlsm_group=tok.vlsm_group if tok else "",
         station_mac=tok.station_mac if tok else None,
         uploaded_at=ev.uploaded_at,
-        estado_sesion=str(meta.get("estado_sesion", "FINALIZADO")),
+        estado_sesion=estado,
         sha256=ev.sha256,
         total_commands=cmds,
         total_alerts=alerts,
@@ -69,22 +80,38 @@ def _evidencia_a_schema(ev: EvidencePackage) -> EvidenceItemResponse:
         has_zip=has_zip,
         has_pkt=has_pkt,
         has_video=_tiene_video_en_evidencia(keylog, clips) and has_zip,
+        annulment_reason=motivo_anul,
+        observations=obs,
         keylog=keylog,
         clips=clips,
     )
 
 
-def generar_txt_comandos(keylog: dict[str, Any], student_name: str) -> str:
-    """Genera comandos_por_dispositivo.txt al vuelo desde keylog.dispositivos en PostgreSQL."""
+def generar_txt_comandos(
+    keylog: dict[str, Any],
+    student_name: str,
+    observations: list[ObservationItem] | None = None,
+    annulment_reason: str = "",
+) -> str:
+    """Genera comandos_por_dispositivo.txt al vuelo desde PostgreSQL con notas del docente."""
     meta = keylog.get("metadata") if isinstance(keylog.get("metadata"), dict) else {}
     dispositivos = keylog.get("dispositivos") if isinstance(keylog.get("dispositivos"), dict) else {}
+    estado = str(meta.get("estado_sesion", "FINALIZADO"))
+    motivo = annulment_reason.strip() or str(meta.get("motivo_anulacion", "")).strip()
     lineas = [
         f"EVIDENS — Comandos por Dispositivo ({student_name})",
-        f"Fecha entrega: {meta.get('fecha_entrega', 'N/A')} | Estado: {meta.get('estado_sesion', 'FINALIZADO')}",
-        "=" * 64,
+        f"Fecha entrega: {meta.get('fecha_entrega', 'N/A')} | Estado: {estado}",
     ]
+    if motivo:
+        lineas.append(f"Motivo de anulación: {motivo}")
+    lineas.append("=" * 64)
+    if observations:
+        lineas.append("\n[OBSERVACIONES DEL DOCENTE]")
+        for item in observations:
+            autor = f" ({item.docente})" if item.docente else ""
+            lineas.append(f"  [{item.hora or '--:--:--'}]{autor}: {item.texto}")
     if not dispositivos:
-        lineas.append("(Sin comandos CLI registrados en Cisco Packet Tracer)")
+        lineas.append("\n(Sin comandos CLI registrados en Cisco Packet Tracer)")
         return "\n".join(lineas) + "\n"
     for equipo, cmds in dispositivos.items():
         lista = cmds if isinstance(cmds, list) else []
@@ -94,7 +121,6 @@ def generar_txt_comandos(keylog: dict[str, Any], student_name: str) -> str:
 
 
 def extraer_desde_zip_a_cache(zip_path: Path, cache_dir: Path, kind: str) -> Path | None:
-    """Extrae resumen_incidentes.mp4 o el primer .pkt desde el .zip hacia la caché temporal."""
     if not zip_path.exists() or not zipfile.is_zipfile(zip_path):
         return None
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -117,6 +143,17 @@ def _buscar_miembro_zip(nombres: list[str], kind: str) -> list[str]:
     return []
 
 
+async def _cargar_evidencia_de_docente(
+    db: AsyncSession, evidence_id: int, teacher_id: int
+) -> EvidencePackage:
+    ev = await evidence_repository.get_by_id(db, evidence_id)
+    if ev is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidencia no encontrada.")
+    session = ev.token_ref.session if ev.token_ref else None
+    session_service.require_session_owner(session, teacher_id)
+    return ev
+
+
 async def upload_evidence_package(
     db: AsyncSession,
     station_token: str,
@@ -124,7 +161,7 @@ async def upload_evidence_package(
     zip_file: UploadFile | None,
     _pkt_file: UploadFile | None = None,
 ) -> EvidenceItemResponse:
-    """Guarda únicamente el .zip en almacenamiento (cero duplicación) y registra metadata en Neon."""
+    """Guarda el .zip ordenado en <tipo_examen>/<slug_sesion>/<estudiante>/ sin duplicación."""
     tok = await token_repository.get_token_by_code(db, station_token)
     if tok is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token de estación no encontrado.")
@@ -136,9 +173,13 @@ async def upload_evidence_package(
     session_cfg = (tok.session.config if tok.session else None) or {}
     session_name = str(session_cfg.get("name", f"sesion_{tok.session_id}"))
     student_name = tok.student.name if tok.student else f"estudiante_{tok.student_id}"
+    carpeta_tipo = storage_service.carpeta_tipo_examen(tok.session.type if tok.session else "")
     clave_zip = ""
     if zip_file is not None:
-        clave_zip = f"evidences/{_slug(session_name)}/{_slug(student_name)}/entrega_{_slug(student_name)}.zip"
+        clave_zip = (
+            f"{carpeta_tipo}/{_slug(session_name)}/{_slug(student_name)}/"
+            f"entrega_{_slug(student_name)}.zip"
+        )
         storage_service.put_bytes(clave_zip, await zip_file.read(), content_type="application/zip")
 
     integridad = keylog.get("integridad") if isinstance(keylog.get("integridad"), dict) else {}
@@ -158,17 +199,22 @@ async def upload_evidence_package(
     return _evidencia_a_schema(completa or guardada)
 
 
-async def list_grouped_evidences(db: AsyncSession) -> list[SessionEvidenceGroupResponse]:
+async def list_grouped_evidences(
+    db: AsyncSession, teacher_id: int
+) -> list[SessionEvidenceGroupResponse]:
     evidences = await evidence_repository.list_all_with_context(db)
     grupos: dict[int, SessionEvidenceGroupResponse] = {}
     for ev in evidences:
-        item = _evidencia_a_schema(ev)
         session = ev.token_ref.session if ev.token_ref else None
+        if not session_service.session_belongs_to_teacher(session, teacher_id):
+            continue
+        item = _evidencia_a_schema(ev)
         sid = item.session_id
         if sid not in grupos:
             grupos[sid] = SessionEvidenceGroupResponse(
                 session_id=sid,
                 session_name=item.session_name,
+                exam_type=session.type if session else "parcial",
                 is_active=bool(session and session.ended_at is None),
                 started_at=session.started_at if session else None,
                 ended_at=session.ended_at if session else None,
@@ -179,19 +225,28 @@ async def list_grouped_evidences(db: AsyncSession) -> list[SessionEvidenceGroupR
 
 
 async def resolve_text_download(
-    db: AsyncSession, evidence_id: int, kind: str
+    db: AsyncSession, evidence_id: int, kind: str, teacher_id: int
 ) -> tuple[bytes, str, str]:
-    """Genera json o txt al vuelo desde PostgreSQL sin leer almacenamiento binario."""
-    ev = await evidence_repository.get_by_id(db, evidence_id)
-    if ev is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidencia no encontrada.")
+    """Genera json o txt al vuelo incluyendo observaciones del docente y motivo de anulación."""
+    ev = await _cargar_evidencia_de_docente(db, evidence_id, teacher_id)
     student = ev.token_ref.student.name if (ev.token_ref and ev.token_ref.student) else f"evidencia_{ev.id}"
     slug = _slug(student)
-    keylog = ev.keylog if isinstance(ev.keylog, dict) else {}
+    cfg = (ev.token_ref.session.config if (ev.token_ref and ev.token_ref.session) else None) or {}
+    observations = token_service.leer_observaciones_estacion(cfg, ev.token_id)
+    motivo_anul = token_service.leer_motivo_anulacion(cfg, ev.token_id)
+    keylog = dict(ev.keylog) if isinstance(ev.keylog, dict) else {}
+
     if kind == "json":
+        if observations:
+            keylog["observaciones_docente"] = [o.model_dump() for o in observations]
+        if motivo_anul:
+            meta = dict(keylog.get("metadata") or {})
+            meta["motivo_anulacion"] = motivo_anul
+            keylog["metadata"] = meta
         contenido = json.dumps(keylog, indent=2, ensure_ascii=False).encode("utf-8")
         return contenido, f"desarrollo_{slug}.json", "application/json"
-    txt = generar_txt_comandos(keylog, student).encode("utf-8")
+
+    txt = generar_txt_comandos(keylog, student, observations, motivo_anul).encode("utf-8")
     return txt, f"comandos_{slug}.txt", "text/plain; charset=utf-8"
 
 
@@ -204,12 +259,12 @@ def _buscar_en_cache(cache_dir: Path, kind: str) -> Path | None:
 
 
 async def resolve_binary_download(
-    db: AsyncSession, evidence_id: int, kind: str
+    db: AsyncSession, evidence_id: int, kind: str, teacher_id: int
 ) -> tuple[Path, str]:
-    """Sirve zip, pkt o video usando caché temporal sin duplicar archivos en R2."""
-    ev = await evidence_repository.get_by_id(db, evidence_id)
-    if ev is None or not ev.pkt_file_path:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidencia no encontrada.")
+    """Sirve zip, pkt o video usando caché temporal y verificando pertenencia al docente."""
+    ev = await _cargar_evidencia_de_docente(db, evidence_id, teacher_id)
+    if not ev.pkt_file_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidencia sin paquete .zip.")
     cache_dir = storage_service.get_evidence_cache_dir(ev.id)
     if kind in ("pkt", "video"):
         en_cache = _buscar_en_cache(cache_dir, kind)

@@ -1,4 +1,4 @@
-"""Lógica de negocio de validación de token general, asignación VLSM y control de estaciones."""
+"""Lógica de negocio de validación de token general, asignación VLSM, observaciones y control."""
 
 import re
 import secrets
@@ -11,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exam_session import ExamSession
 from app.models.exam_token import ExamToken
+from app.models.user import User
 from app.repositories import session_repository, token_repository
-from app.schemas.evidence import StationAlertItem
+from app.schemas.evidence import ObservationItem, StationAlertItem
 from app.schemas.session import (
     StationControlResponse,
     StationSummaryResponse,
@@ -41,7 +42,6 @@ def _tokens_palabras(texto: str) -> set[str]:
 
 
 def _buscar_grupo_sorteado(grupos: list[dict[str, Any]], nombre_norm: str) -> dict[str, Any] | None:
-    """Empareja por coincidencia exacta de palabras y prioriza el nombre más específico (homónimos)."""
     palabras_est = _tokens_palabras(nombre_norm)
     mejor_grupo: dict[str, Any] | None = None
     mejor_puntaje = 0
@@ -57,11 +57,9 @@ def _buscar_grupo_sorteado(grupos: list[dict[str, Any]], nombre_norm: str) -> di
 def _seleccionar_grupo_vlsm(
     grupos: list[dict[str, Any]], student_name: str, existentes: list[ExamToken]
 ) -> dict[str, Any]:
-    """Asigna el grupo sorteado para el estudiante o el menos ocupado por balanceo."""
     sorteado = _buscar_grupo_sorteado(grupos, _normalizar_texto(student_name))
     if sorteado is not None:
         return sorteado
-
     conteo = {g["name"]: 0 for g in grupos}
     for tok in existentes:
         if tok.vlsm_group in conteo:
@@ -70,12 +68,34 @@ def _seleccionar_grupo_vlsm(
     return next(g for g in grupos if g["name"] == elegido)
 
 
+def leer_observaciones_estacion(cfg: dict[str, Any], token_id: int) -> list[ObservationItem]:
+    mapa = cfg.get("station_observations")
+    if not isinstance(mapa, dict):
+        return []
+    lista = mapa.get(str(token_id), [])
+    if not isinstance(lista, list):
+        return []
+    return [ObservationItem(**item) for item in lista if isinstance(item, dict) and item.get("texto")]
+
+
+def leer_motivo_anulacion(cfg: dict[str, Any], token_id: int, station_token: str = "") -> str:
+    mapa = cfg.get("station_annulments")
+    if isinstance(mapa, dict):
+        val = str(mapa.get(str(token_id), "")).strip()
+        if val:
+            return val
+    return monitor_state.get_annulment_reason(station_token) if station_token else ""
+
+
 def _token_a_resumen(tok: ExamToken) -> StationSummaryResponse:
     nombre = tok.student.name if tok.student else f"Estudiante #{tok.student_id}"
     ev = tok.evidence
-    alertas_raw = monitor_state.get_alerts(tok.token)
-    alertas = [StationAlertItem(**a) for a in alertas_raw]
+    cfg = (tok.session.config if tok.session else None) or {}
+    alertas = [StationAlertItem(**a) for a in monitor_state.get_alerts(tok.token)]
+    motivo_anul = leer_motivo_anulacion(cfg, tok.id, tok.token)
     estado = monitor_state.resolve_station_status(tok.token, tok.enabled_at is not None, ev is not None)
+    if motivo_anul:
+        estado = "annulled"
     return StationSummaryResponse(
         token_id=tok.id,
         station_token=tok.token,
@@ -88,39 +108,56 @@ def _token_a_resumen(tok: ExamToken) -> StationSummaryResponse:
         is_online=monitor_state.is_station_online(tok.token, estado),
         alert_count=len(alertas),
         alerts=alertas,
+        observations=leer_observaciones_estacion(cfg, tok.id),
+        annulment_reason=motivo_anul,
         has_evidence=ev is not None,
         evidence_id=ev.id if ev is not None else None,
     )
 
 
-def _validar_acceso_sesion(activa: ExamSession | None, token_ingresado: str) -> tuple[ExamSession, list[dict[str, Any]]]:
-    if activa is None:
+def _resolver_sesion_por_token(
+    activas: list[ExamSession], token_ingresado: str
+) -> tuple[ExamSession, list[dict[str, Any]]]:
+    if not activas:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No existe una sesión de examen activa en este momento.",
         )
-    cfg = activa.config or {}
-    esperado = str(cfg.get("general_token", "")).strip().upper()
-    if token_ingresado.strip().upper() != esperado:
+    buscado = token_ingresado.strip().upper()
+    coincidente = next(
+        (s for s in activas if str((s.config or {}).get("general_token", "")).strip().upper() == buscado),
+        None,
+    )
+    if coincidente is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="El código de acceso no corresponde a la sesión de examen activa.",
+            detail="El código de acceso no corresponde a ninguna sesión de examen activa.",
         )
-    grupos = cfg.get("vlsm_groups", [])
+    grupos = (coincidente.config or {}).get("vlsm_groups", [])
     if not grupos:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="La sesión activa no tiene grupos VLSM configurados.",
         )
-    return activa, grupos
+    return coincidente, grupos
+
+
+async def _cargar_token_de_docente(
+    db: AsyncSession, token_id: int, teacher_id: int
+) -> ExamToken:
+    tok = await token_repository.get_token_by_id(db, token_id)
+    if tok is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
+    session_service.require_session_owner(tok.session, teacher_id)
+    return tok
 
 
 async def validate_student_token(
     db: AsyncSession, payload: TokenValidateRequest
 ) -> TokenValidateResponse:
-    """Valida que exista una sesión activa y que el token ingresado corresponda a ella."""
-    activa_raw = await session_repository.get_active_session(db)
-    activa, grupos = _validar_acceso_sesion(activa_raw, payload.token)
+    """Identifica inequívocamente la sesión activa mediante el código general (R1-XXXXXX)."""
+    activas = await session_repository.list_active_sessions(db)
+    activa, grupos = _resolver_sesion_por_token(activas, payload.token)
     cfg = activa.config or {}
 
     estudiante = await token_repository.get_or_create_student(db, payload.student_name)
@@ -166,15 +203,20 @@ async def validate_student_token(
     )
 
 
-async def list_session_stations(db: AsyncSession, session_id: int) -> list[StationSummaryResponse]:
+async def list_session_stations(
+    db: AsyncSession, session_id: int, teacher_id: int
+) -> list[StationSummaryResponse]:
+    session_service.require_session_owner(
+        await session_repository.get_session_by_id(db, session_id), teacher_id
+    )
     tokens = await token_repository.list_tokens_by_session(db, session_id)
     return [_token_a_resumen(t) for t in tokens]
 
 
-async def enable_station(db: AsyncSession, token_id: int) -> StationSummaryResponse:
-    tok = await token_repository.get_token_by_id(db, token_id)
-    if tok is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
+async def enable_station(
+    db: AsyncSession, token_id: int, teacher_id: int
+) -> StationSummaryResponse:
+    tok = await _cargar_token_de_docente(db, token_id, teacher_id)
     tok.enabled_at = datetime.now(timezone.utc)
     await token_repository.save_token(db, tok)
     restantes = session_service.calcular_segundos_restantes(tok.session) if tok.session else 5400
@@ -196,12 +238,16 @@ async def get_station_control(db: AsyncSession, station_token: str) -> StationCo
     duracion_seg = int(cfg.get("duration_minutes", 90)) * 60
     restantes = session_service.calcular_segundos_restantes(tok.session) if tok.session else duracion_seg
     accion_local, delta_seg = monitor_state.consume_control_for_station(tok.token)
-    accion = accion_local or ("FINALIZADO_POR_DOCENTE" if (tok.session and tok.session.ended_at) else "")
+    motivo_anul = leer_motivo_anulacion(cfg, tok.id, tok.token)
+    accion = accion_local or ("ANULADO_POR_DOCENTE" if motivo_anul else "")
+    if not accion and tok.session and tok.session.ended_at:
+        accion = "FINALIZADO_POR_DOCENTE"
     return StationControlResponse(
         habilitado=tok.enabled_at is not None,
         duracion_segundos=restantes,
         remaining_seconds=restantes,
         accion=accion,
+        motivo_anulacion=motivo_anul,
         delta_segundos=delta_seg,
     )
 
@@ -221,24 +267,66 @@ async def register_station_alert(
 
 
 async def send_station_action(
-    db: AsyncSession, token_id: int, action: str
+    db: AsyncSession, token_id: int, action: str, teacher_id: int, motivo: str = ""
 ) -> StationSummaryResponse:
-    tok = await token_repository.get_token_by_id(db, token_id)
-    if tok is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
-    monitor_state.queue_station_action(tok.token, action)
-    await ws_manager.push_to_station(tok.token, {"type": "control", "accion": action})
+    tok = await _cargar_token_de_docente(db, token_id, teacher_id)
+    motivo_limpio = motivo.strip()
+    if action == "ANULADO_POR_DOCENTE" and tok.session is not None:
+        cfg = dict(tok.session.config or {})
+        anulaciones = dict(cfg.get("station_annulments") or {})
+        anulaciones[str(tok.id)] = motivo_limpio or "Anulado por el docente."
+        cfg["station_annulments"] = anulaciones
+        tok.session.config = cfg
+        await session_repository.save_session(db, tok.session)
+        motivo_limpio = anulaciones[str(tok.id)]
+
+    monitor_state.queue_station_action(tok.token, action, motivo=motivo_limpio)
+    orden_ws: dict[str, Any] = {"type": "control", "accion": action}
+    if motivo_limpio:
+        orden_ws["motivo_anulacion"] = motivo_limpio
+    await ws_manager.push_to_station(tok.token, orden_ws)
     await ws_manager.broadcast_to_teachers(
         tok.session_id, {"type": "station_updated", "token_id": tok.id}
     )
     return _token_a_resumen(tok)
 
 
-async def adjust_station_time(
-    db: AsyncSession, token_id: int, delta_minutes: int
+async def add_station_observation(
+    db: AsyncSession, token_id: int, texto: str, teacher: User
 ) -> StationSummaryResponse:
-    tok = await token_repository.get_token_by_id(db, token_id)
-    if tok is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_ESTACION_NO_ENCONTRADA)
+    tok = await _cargar_token_de_docente(db, token_id, teacher.id)
+    if tok.session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+    nota = {
+        "hora": datetime.now(timezone.utc).astimezone().strftime("%H:%M:%S"),
+        "texto": texto.strip(),
+        "docente": teacher.name,
+    }
+    cfg = dict(tok.session.config or {})
+    mapa_obs = dict(cfg.get("station_observations") or {})
+    lista_actual = list(mapa_obs.get(str(tok.id), []))
+    lista_actual.append(nota)
+    mapa_obs[str(tok.id)] = lista_actual
+    cfg["station_observations"] = mapa_obs
+    tok.session.config = cfg
+    await session_repository.save_session(db, tok.session)
+    await ws_manager.broadcast_to_teachers(
+        tok.session_id, {"type": "station_updated", "token_id": tok.id}
+    )
+    return _token_a_resumen(tok)
+
+
+async def list_station_observations(
+    db: AsyncSession, token_id: int, teacher_id: int
+) -> list[ObservationItem]:
+    tok = await _cargar_token_de_docente(db, token_id, teacher_id)
+    cfg = (tok.session.config if tok.session else None) or {}
+    return leer_observaciones_estacion(cfg, tok.id)
+
+
+async def adjust_station_time(
+    db: AsyncSession, token_id: int, delta_minutes: int, teacher_id: int
+) -> StationSummaryResponse:
+    tok = await _cargar_token_de_docente(db, token_id, teacher_id)
     monitor_state.queue_time_delta([tok.token], delta_minutes * 60)
     return _token_a_resumen(tok)

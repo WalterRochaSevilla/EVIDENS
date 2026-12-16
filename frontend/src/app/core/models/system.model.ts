@@ -45,6 +45,12 @@ export interface StationAlertItem {
   detalle?: string;
 }
 
+export interface ObservationItem {
+  hora: string;
+  texto: string;
+  docente: string;
+}
+
 export interface StationSummary {
   token_id: number;
   station_token: string;
@@ -57,6 +63,8 @@ export interface StationSummary {
   is_online?: boolean;
   alert_count?: number;
   alerts?: StationAlertItem[];
+  observations?: ObservationItem[];
+  annulment_reason?: string;
   has_evidence?: boolean;
   evidence_id?: number | null;
 }
@@ -78,6 +86,8 @@ export interface EvidenceItem {
   has_zip: boolean;
   has_pkt: boolean;
   has_video?: boolean;
+  annulment_reason?: string;
+  observations?: ObservationItem[];
   keylog: Record<string, unknown>;
   clips: Record<string, unknown>[];
 }
@@ -85,6 +95,7 @@ export interface EvidenceItem {
 export interface SessionEvidenceGroup {
   session_id: number;
   session_name: string;
+  exam_type?: string;
   is_active: boolean;
   started_at: string | null;
   ended_at: string | null;
