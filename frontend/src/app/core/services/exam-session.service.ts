@@ -274,8 +274,12 @@ export class ExamSessionService {
   loadStations(sessionId: number): void {
     this.http
       .get<StationSummary[]>(`${this.baseUrl}/${sessionId}/stations`)
-      .pipe(catchError(() => of([])))
-      .subscribe((list) => this.stationsSignal.set(list));
+      .pipe(catchError(() => of(null)))
+      .subscribe((list) => {
+        if (list !== null) {
+          this.stationsSignal.set(list);
+        }
+      });
   }
 
   enableStation(tokenId: number): void {

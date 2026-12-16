@@ -41,7 +41,11 @@ async def get_token_by_session_and_student(
 async def get_token_by_code(db: AsyncSession, station_token: str) -> ExamToken | None:
     stmt = (
         select(ExamToken)
-        .options(selectinload(ExamToken.session), selectinload(ExamToken.student))
+        .options(
+            selectinload(ExamToken.session),
+            selectinload(ExamToken.student),
+            selectinload(ExamToken.evidence),
+        )
         .where(ExamToken.token == station_token)
     )
     return (await db.execute(stmt)).scalar_one_or_none()
@@ -63,7 +67,11 @@ async def get_token_by_id(db: AsyncSession, token_id: int) -> ExamToken | None:
 async def list_tokens_by_session(db: AsyncSession, session_id: int) -> list[ExamToken]:
     stmt = (
         select(ExamToken)
-        .options(selectinload(ExamToken.student), selectinload(ExamToken.evidence))
+        .options(
+            selectinload(ExamToken.student),
+            selectinload(ExamToken.evidence),
+            selectinload(ExamToken.session),
+        )
         .where(ExamToken.session_id == session_id)
         .order_by(ExamToken.validated_at.asc())
     )

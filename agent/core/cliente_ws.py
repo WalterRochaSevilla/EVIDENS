@@ -1,26 +1,26 @@
 """Cliente WebSocket en hilo demonio con heartbeat cada 10 s y soporte ws:// / wss://."""
 
 import json
+import logging
 import threading
 import time
 from typing import Any, Callable
+from urllib.parse import urlsplit, urlunsplit
 
 from core.configuracion import obtener_url_servidor
 
+_LOGGER = logging.getLogger("evidens.ws")
 HEARTBEAT_INTERVAL_SEC: float = 10.0
 RECONNECT_DELAY_SEC: float = 4.0
 
 
 def construir_url_ws_estacion(station_token: str) -> str:
-    """Deriva automáticamente ws:// o wss:// desde la URL configurada del servidor."""
+    """Deriva automáticamente el esquema WebSocket seguro (wss) o LAN (ws) desde la URL configurada."""
     base = obtener_url_servidor().rstrip("/")
-    if base.lower().startswith("https://"):
-        ws_base = "wss://" + base[8:]
-    elif base.lower().startswith("http://"):
-        ws_base = "ws://" + base[7:]
-    else:
-        ws_base = f"ws://{base}"
-    return f"{ws_base}/ws/monitor/station/{station_token}"
+    partes = urlsplit(base if "://" in base else f"//{base}", scheme="https")
+    esquema = "wss" if partes.scheme.lower() == "https" else "ws"
+    ruta_base = partes.path.rstrip("/")
+    return urlunsplit((esquema, partes.netloc, f"{ruta_base}/ws/monitor/station/{station_token}", "", ""))
 
 
 def _construir_payload_alerta(alerta: dict[str, Any]) -> str:
@@ -97,11 +97,11 @@ class ClienteWebSocketEstacion:
     def _ejecutar_sesion_ws(self, ws_connect: Any) -> None:
         url = construir_url_ws_estacion(self._token)
         try:
-            with ws_connect(url, open_timeout=6.0, close_timeout=2.0) as ws:
+            with ws_connect(url, open_timeout=10.0, close_timeout=2.0) as ws:
                 self._registrar_socket(ws)
                 self._atender_socket(ws)
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.warning("WebSocket estación (%s) desconectado/rechazado: %s", url, exc)
         finally:
             self._limpiar_socket()
 

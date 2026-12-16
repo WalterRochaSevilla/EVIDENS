@@ -22,17 +22,21 @@ async def _cargar_token_estacion(station_token: str) -> tuple[int, str, bool, in
 
 
 async def _procesar_mensaje_estacion(
-    session_id: int, station_token: str, data: dict[str, Any], ws: WebSocket
-) -> None:
+    session_id: int,
+    station_token: str,
+    data: dict[str, Any],
+    ws: WebSocket,
+    primer_heartbeat: bool = False,
+) -> bool:
     msg_type = str(data.get("type", "")).lower()
     if msg_type == "heartbeat":
         volvio = monitor_state.record_heartbeat(station_token)
         await ws.send_json({"type": "ack"})
-        if volvio:
+        if volvio or primer_heartbeat:
             await ws_manager.broadcast_to_teachers(
                 session_id, {"type": "station_online", "station_token": station_token}
             )
-        return
+        return True
     if msg_type == "alert":
         alerta = {
             "hora": str(data.get("hora", "")),
@@ -46,6 +50,7 @@ async def _procesar_mensaje_estacion(
         await ws_manager.broadcast_to_teachers(
             session_id, {"type": "alert", "station_token": station_token, "alert": alerta}
         )
+    return False
 
 
 @router.websocket("/ws/monitor/station/{station_token}")
@@ -65,10 +70,15 @@ async def ws_monitor_station(websocket: WebSocket, station_token: str) -> None:
             token_norm, {"type": "control", "habilitado": True, "remaining_seconds": restantes}
         )
     try:
+        primer_hb = True
         while True:
             data = await websocket.receive_json()
             if isinstance(data, dict):
-                await _procesar_mensaje_estacion(session_id, token_norm, data, websocket)
+                fue_hb = await _procesar_mensaje_estacion(
+                    session_id, token_norm, data, websocket, primer_heartbeat=primer_hb
+                )
+                if fue_hb:
+                    primer_hb = False
     except WebSocketDisconnect:
         pass
     except Exception:

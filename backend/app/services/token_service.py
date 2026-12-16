@@ -87,10 +87,17 @@ def leer_motivo_anulacion(cfg: dict[str, Any], token_id: int, station_token: str
     return monitor_state.get_annulment_reason(station_token) if station_token else ""
 
 
-def _token_a_resumen(tok: ExamToken) -> StationSummaryResponse:
+def _token_a_resumen(
+    tok: ExamToken, session_cfg: dict[str, Any] | None = None
+) -> StationSummaryResponse:
     nombre = tok.student.name if tok.student else f"Estudiante #{tok.student_id}"
     ev = tok.evidence
-    cfg = (tok.session.config if tok.session else None) or {}
+    if session_cfg is not None:
+        cfg = session_cfg
+    elif tok.session is not None and tok.session.config:
+        cfg = tok.session.config
+    else:
+        cfg = {}
     alertas = [StationAlertItem(**a) for a in monitor_state.get_alerts(tok.token)]
     motivo_anul = leer_motivo_anulacion(cfg, tok.id, tok.token)
     estado = monitor_state.resolve_station_status(tok.token, tok.enabled_at is not None, ev is not None)
@@ -164,6 +171,9 @@ async def validate_student_token(
     existente = await token_repository.get_token_by_session_and_student(db, activa.id, estudiante.id)
     if existente is not None:
         tok = existente
+        if payload.station_mac and tok.station_mac != payload.station_mac:
+            tok.station_mac = payload.station_mac
+            await token_repository.save_token(db, tok)
         grupo_obj = next((g for g in grupos if g["name"] == tok.vlsm_group), grupos[0])
     else:
         tokens_sesion = await token_repository.list_tokens_by_session(db, activa.id)
@@ -206,11 +216,12 @@ async def validate_student_token(
 async def list_session_stations(
     db: AsyncSession, session_id: int, teacher_id: int
 ) -> list[StationSummaryResponse]:
-    session_service.require_session_owner(
+    session = session_service.require_session_owner(
         await session_repository.get_session_by_id(db, session_id), teacher_id
     )
     tokens = await token_repository.list_tokens_by_session(db, session_id)
-    return [_token_a_resumen(t) for t in tokens]
+    cfg = session.config or {}
+    return [_token_a_resumen(t, cfg) for t in tokens]
 
 
 async def enable_station(
